@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#070b12" />
-  <title>BĐS Map Studio v1.2 — Nền Vệ Tinh Tối, Khối Đất 2.5D &amp; Vẽ Đường Thật</title>
+  <title>BĐS Map Studio v1.3 — Camera Xoay Quanh Đất 180°, Speed-Ramp &amp; Flycam HUD</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=1.2" />
+  <link rel="stylesheet" href="style.css?v=1.3" />
 </head>
 <body>
   <div class="app-shell">
@@ -16,8 +16,8 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <div>
-          <h1>BĐS MAP STUDIO <span>v1.2 • BÁN ĐẤT</span></h1>
-          <p>Vệ Tinh Tối • Khối Đất Nổi 2.5D • Chấm Đường Thật • Vòng Bán Kính • 1080p 24 FPS</p>
+          <h1>BĐS MAP STUDIO <span>v1.3 • FLYCAM ORBIT</span></h1>
+          <p>Xoay 180° &amp; Lia Vòng Cung • Speed-Ramp • Zoom-Punch • La Bàn Flycam • 1080p 24 FPS</p>
         </div>
       </div>
       <div class="status-pills">
@@ -64,7 +64,11 @@
           <div class="toggle-row">
             <label class="toggle-chip">
               <input type="checkbox" id="chkDarkMap" checked />
-              <span>Nền vệ tinh tối (Moody)</span>
+              <span>Nền tối Moody</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chkFlycamHud" checked />
+              <span>La bàn Flycam</span>
             </label>
             <label class="toggle-chip">
               <input type="checkbox" id="chkSafeZone" />
@@ -72,7 +76,7 @@
             </label>
             <label class="toggle-chip">
               <input type="checkbox" id="chkSfxEnabled" checked />
-              <span>SFX BĐS</span>
+              <span>SFX</span>
             </label>
           </div>
         </div>
@@ -90,12 +94,12 @@
         <div id="tab-script" class="tab-pane active">
           <div class="card">
             <div class="card-head">
-              <h2>Mẫu kịch bản bán đất (chữ tinh gọn — số liệu + từ khóa)</h2>
+              <h2>Mẫu kịch bản bán đất (đã tối ưu camera xoay &amp; tốc độ)</h2>
               <button id="btnCopyPrompt" class="btn btn-xs btn-accent" type="button">📋 Copy Prompt JSON</button>
             </div>
             <div class="preset-grid">
               <button class="preset-btn" data-preset="hon_yen_159m2" type="button">🏖️ Mẫu 1: Đất Hòn Yến 159m² — 6xx triệu (DL-1265 • 5 cảnh, ~29s)</button>
-              <button class="preset-btn" data-preset="dat_nen_dautu" type="button">🔥 Mẫu 2: Đất nền mặt tiền 348m² — Khối 2.5D + Vẽ đường thật (5 cảnh, ~30s)</button>
+              <button class="preset-btn" data-preset="dat_nen_dautu" type="button">🔥 Mẫu 2: Đất nền mặt tiền 348m² — Orbit 180° + Vẽ đường thật (5 cảnh, ~30s)</button>
             </div>
           </div>
 
@@ -110,8 +114,8 @@
                 <span>Tự vẽ viền ranh lô đất + số giá cực lớn</span>
               </button>
               <button class="hook-style-btn" data-hook="plot_extrude" type="button">
-                <b>2. Khối đất nổi 2.5D Zoom-in</b>
-                <span>Lô đất nổi khối cam/vàng + zoom thẳng vào tâm</span>
+                <b>2. Khối đất 2.5D Xoay Orbit</b>
+                <span>Lô đất nổi khối cam/vàng + lia xoay quanh đất</span>
               </button>
               <button class="hook-style-btn" data-hook="price_hook" type="button">
                 <b>3. Sốc giá &amp; Dấu đỏ</b>
@@ -119,7 +123,7 @@
               </button>
               <button class="hook-style-btn" data-hook="route_trace" type="button">
                 <b>4. Chạy tuyến đường thật</b>
-                <span>Vẽ tia đỏ bám dọc trục đường lớn ngay giây đầu</span>
+                <span>Camera bám tia đường đỏ chạy dọc trục lớn</span>
               </button>
             </div>
           </div>
@@ -160,11 +164,11 @@
           </div>
         </div>
 
-        <!-- TAB 2: SCENES, PHOTO UPLOAD & TOUCH MAPPING -->
+        <!-- TAB 2: SCENES, PHOTO UPLOAD & CAMERA ORBIT -->
         <div id="tab-scenes" class="tab-pane">
           <div class="card card-compact">
             <div class="card-head">
-              <h2>Cảnh, Nạp Ảnh Vệ Tinh &amp; Chấm Vị Trí</h2>
+              <h2>Cảnh, Nạp Ảnh Vệ Tinh &amp; Camera Xoay Quanh Đất</h2>
               <div class="head-actions">
                 <button id="btnReuseBg1" class="btn btn-xs btn-accent" type="button">📋 Dùng ảnh Cảnh 1 cho tất cả</button>
                 <button id="btnAddScene" class="btn btn-xs btn-primary" type="button">+ Thêm cảnh</button>
@@ -172,9 +176,9 @@
               </div>
             </div>
             <p class="hint">
-              1) Bấm <b>📷 Ảnh nền</b> để nạp ảnh chụp vệ tinh Google Maps (hoặc flycam).<br/>
-              2) Bấm <b>👁 Chọn sửa</b> để hiện cảnh lên khung 9:16, chạm nút chấm điểm ngay dưới khung.<br/>
-              3) Chấm nhầm? Bấm <b>↩ Lùi 1 điểm</b> hoặc <b>🔄 Chấm lại vị trí</b> rồi bấm <b>🔁 Xem cảnh này</b> để kiểm tra ngay.
+              • Chọn <b>Cam: Lia vòng cung + Xoay 40°</b> cho ảnh Google Maps có chữ (vừa mượt vừa không lộn ngược chữ bản đồ).<br/>
+              • Chọn <b>Cam: Xoay 180° quanh đất</b> cho ảnh vệ tinh sạch / ảnh flycam (nhãn diện tích của app tự giữ thẳng đứng!).<br/>
+              • Chấm sai? Bấm <b>↩ Lùi 1 điểm</b> / <b>🔄 Chấm lại vị trí</b> rồi bấm <b>🔁 Xem cảnh này</b>.
             </p>
             <div id="sceneList" class="scene-list"></div>
           </div>
@@ -218,7 +222,6 @@
               <label class="field-lbl" for="sfxVolumeRange" style="margin:0;">Âm lượng SFX: <b id="sfxVolLabel">90%</b></label>
               <input type="range" id="sfxVolumeRange" min="0" max="150" value="90" />
             </div>
-            <p class="hint" style="margin:6px 0 0;">Đã làm trầm và mượt hơn (không gắt kiểu game): <b>Deep Boom</b> mở Hook • <b>Air Whoosh</b> lia camera • <b>Soft Click</b> vẽ ranh đất • <b>Radar Ping</b> bán kính • <b>Thud</b> đóng dấu.</p>
           </div>
 
           <div class="card">
@@ -258,6 +261,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=1.2"></script>
+  <script src="app.js?v=1.3"></script>
 </body>
 </html>

@@ -1,11 +1,13 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v1.2 — HƯỚNG A (Dark Moody Map • 2.5D Extruded Plot •
-   Real-Road Polyline Route • Expanding Radius Circle • Minimalist Text)
-   - Bulletproof Tab Navigation (wired first + try/catch isolated)
-   - Undo (↩ Lùi 1 điểm), Reset Position (🔄 Chấm lại vị trí) & Scene Replay (🔁 Xem cảnh này)
-   - Cached Dark Moody satellite grading (zero per-frame filter overhead on mobile!)
-   - Unified Geo-Camera Transform (Zoom-in / Zoom-out / Gentle Aerial Rotate / Pan)
-   - Deeper, cleaner cinematic SFX + 1080x1920 24 FPS Fast-Start MP4 Export
+   BĐS MAP STUDIO v1.3 — FLYCAM ORBIT 180°, SPEED-RAMP, ZOOM-PUNCH & LIVE HUD
+   - True Orbital Camera around land plot:
+       * orbit_arc: Orbital elliptical sweep + 40deg rotation (crisp for Google Maps)
+       * orbit_180: Dramatic 180deg spin around plot centroid + upright counter-rotated badges!
+       * speed_zoom_in / speed_zoom_out: Punchy fast-in, smooth-settle Speed-Ramp curve
+   - Zoom-Punch transitions between scenes (fast push + brief sheen + whoosh)
+   - Live Rotating Flycam Compass & Altitude HUD (toggleable, pure lightweight 2D vectors)
+   - Light Sweep shine across 2.5D plot & CTA button
+   - Fixed radius label overlap (smart auto-flip below title) + improved wireframe hook
    ========================================================================== */
 
 const THEMES = {
@@ -92,17 +94,18 @@ const LAYOUT_LABELS = {
 };
 
 const CAMERA_MODES = {
-  auto: 'Cam: Tự động điện ảnh',
-  zoom_in: 'Cam: Zoom vào đất',
-  rotate_zoom: 'Cam: Xoay nhẹ + Zoom',
-  zoom_out: 'Cam: Lùi toàn cảnh',
-  pan_lr: 'Cam: Lia ngang',
+  auto: 'Cam: Tự động Speed-Ramp',
+  orbit_arc: 'Cam: Lia vòng cung + Xoay 40°',
+  orbit_180: 'Cam: Xoay 180° quanh đất',
+  speed_zoom_in: 'Cam: Lao mạnh vào đất',
+  speed_zoom_out: 'Cam: Rút mạnh toàn cảnh',
+  pan_lr: 'Cam: Lia ngang mạnh',
   static: 'Cam: Đứng yên'
 };
 
 const HOOK_NAMES = {
   wireframe_hook: 'Viền phát sáng',
-  plot_extrude: 'Khối 2.5D Zoom',
+  plot_extrude: 'Khối 2.5D Orbit',
   price_hook: 'Sốc giá & Dấu đỏ',
   route_trace: 'Chạy đường thật'
 };
@@ -117,36 +120,36 @@ const SAFE = {
 };
 
 /* ==========================================================================
-   MINIMALIST LAND-SALES PRESETS (NUMBERS + 1-3 KEYWORDS ONLY!)
+   PRESETS — WITH DYNAMIC ORBIT & SPEED-RAMP CAMERA DEFAULTS
    ========================================================================== */
 const PRESETS = {
   hon_yen_159m2: {
     series: 'HÒN YẾN • PHÚ YÊN',
     ctaLabel: 'ZALO THANH HỮU:',
     nextTopic: '0796.686.655 — Nhận sổ & định vị (DL-1265)',
-    theme: 'amber_orange',
+    theme: 'emerald_gold',
     scenes: [
       {
         layout: 'wireframe_hook',
-        camera: 'zoom_in',
-        title: 'ĐẤT BIỂN HÒN YẾN',
+        camera: 'speed_zoom_in',
+        title: 'TẦM 6XX TRIỆU Ở TUY AN',
         statMain: '6XX TRIỆU',
-        statSub: '159 m² • FULL THỔ CƯ',
-        stamp: 'SỔ ĐỎ SẴN',
+        statSub: 'MUA ĐƯỢC ĐẤT GẦN BIỂN?',
+        stamp: 'FULL THỔ CƯ',
         polygon: [
           { x: 0.34, y: 0.44 }, { x: 0.62, y: 0.42 },
           { x: 0.66, y: 0.56 }, { x: 0.32, y: 0.58 }
         ],
-        duration: 4.5,
-        voice: 'Chỉ hơn sáu trăm triệu, sở hữu ngay lô đất một trăm năm mươi chín mét vuông full thổ cư, ngay gần biển Hòn Yến, Phú Yên.'
+        duration: 4.8,
+        voice: 'Tầm hơn sáu trăm triệu ở Tuy An bây giờ có mua được đất thổ cư gần biển không? Xem nhanh lô một trăm năm mươi chín mét vuông này.'
       },
       {
         layout: 'plot_extrude',
-        camera: 'rotate_zoom',
-        title: 'NGANG 6,5M • Ô TÔ TỚI ĐẤT',
+        camera: 'orbit_arc',
+        title: '159M² • NGANG 6,5M',
         areaText: '159 m²',
         areaSub: 'FULL THỔ CƯ',
-        roadText: 'ĐƯỜNG BÊ TÔNG Ô TÔ',
+        roadText: 'ĐƯỜNG Ô TÔ TỚI ĐẤT',
         polygon: [
           { x: 0.32, y: 0.44 }, { x: 0.62, y: 0.42 },
           { x: 0.66, y: 0.57 }, { x: 0.30, y: 0.59 }
@@ -154,13 +157,13 @@ const PRESETS = {
         roadLine: [
           { x: 0.22, y: 0.67 }, { x: 0.72, y: 0.66 }
         ],
-        duration: 6.2,
-        voice: 'Khuôn đất vuông vức ngang sáu mét rưỡi, tổng diện tích một trăm năm mươi chín mét vuông full thổ cư, đường bê tông ô tô vào tận nơi.'
+        duration: 6.0,
+        voice: 'Điểm cộng lớn là khuôn đất vuông vức ngang sáu mét rưỡi, một trăm năm mươi chín mét vuông full thổ cư, đường bê tông ô tô vào tận nơi.'
       },
       {
         layout: 'route_trace',
         camera: 'auto',
-        title: 'KẾT NỐI ĐƯỜNG VEN BIỂN 42M',
+        title: 'CÁCH BIỂN HÒN YẾN 1,2 KM',
         pinLabel: 'LÔ ĐẤT',
         routeEndLabel: 'BIỂN HÒN YẾN',
         routePoints: [
@@ -175,32 +178,32 @@ const PRESETS = {
           { time: '2 PHÚT', label: 'Đường ven biển 42m' }
         ],
         duration: 6.8,
-        voice: 'Từ lô đất kết nối thẳng trục đường ven biển bốn mươi hai mét, chạy chỉ một phẩy hai cây số là ra tới danh thắng biển Hòn Yến.'
+        voice: 'Nói thẳng luôn, đất cách biển một phẩy hai cây số nên không phải đất mặt biển giá vài tỷ. Bù lại chạy hai phút là ra thẳng trục đường ven biển bốn mươi hai mét.'
       },
       {
         layout: 'radius_zone',
-        camera: 'zoom_out',
-        title: 'TIỆN ÍCH QUANH ĐẤT',
-        origin: { x: 0.48, y: 0.54 },
+        camera: 'speed_zoom_out',
+        title: 'KHU DÂN CƯ XÃ Ô LOAN',
+        origin: { x: 0.48, y: 0.56 },
         radiusLabel: 'BÁN KÍNH 1,2 KM',
-        radiusRatio: 0.30,
+        radiusRatio: 0.29,
         timeCards: [
           { time: 'LIỀN KỀ', label: 'Khu dân cư hiện hữu' },
           { time: '3 PHÚT', label: 'Chợ & Trường học' },
           { time: '5 PHÚT', label: 'Biển Hòn Yến' }
         ],
         duration: 5.8,
-        voice: 'Nằm sát khu dân cư đông đúc xã Ô Loan, điện nước có sẵn, bán kính hơn một cây số đầy đủ chợ, trường và bãi biển.'
+        voice: 'Nằm sát khu dân cư hiện hữu xã Ô Loan, không phải đất đồng không mông quạnh, bán kính hơn một cây số đủ chợ, trường và bãi biển.'
       },
       {
         layout: 'price_cta',
-        camera: 'zoom_in',
-        title: 'ĐẤT BIỂN GIÁ MỀM',
+        camera: 'speed_zoom_in',
+        title: 'TÀI CHÍNH MỀM DỄ GIỮ',
         priceMain: '6XX TRIỆU',
         priceSub: 'Xã Ô Loan • Tuy An, Phú Yên',
         stamp: 'MÃ DL-1265',
         duration: 5.5,
-        voice: 'Tài chính chỉ hơn sáu trăm triệu trọn sổ. Nhắn tin ngay Zalo Thanh Hữu trên màn hình để nhận sổ và định vị thực tế nhé.'
+        voice: 'Tầm hơn sáu trăm triệu đã có sổ đỏ riêng full thổ cư gần biển. Nhắn Zalo Thanh Hữu trên màn hình để nhận sổ và định vị thực tế nhé.'
       }
     ]
   },
@@ -209,17 +212,17 @@ const PRESETS = {
     series: 'ĐẤT NỀN MẶT TIỀN',
     ctaLabel: 'LIÊN HỆ XEM ĐẤT:',
     nextTopic: 'Nhắn tin nhận sổ đỏ & định vị thực tế',
-    theme: 'crimson_gold',
+    theme: 'amber_orange',
     scenes: [
       {
         layout: 'plot_extrude',
-        camera: 'rotate_zoom',
+        camera: 'orbit_180',
         title: 'LÔ ĐẤT 348M² MẶT TIỀN LỚN',
         areaText: '348 m²',
         areaSub: 'ĐẤT Ở ĐÔ THỊ',
         roadText: 'ĐƯỜNG NHỰA 7M',
         polygon: [
-          { x: 0.30, y: 0.42 }, { x: 0.66, y: 0.40 },
+          { x: 0.30, y: 0.43 }, { x: 0.66, y: 0.41 },
           { x: 0.70, y: 0.56 }, { x: 0.28, y: 0.58 }
         ],
         roadLine: [
@@ -250,9 +253,9 @@ const PRESETS = {
       },
       {
         layout: 'radius_zone',
-        camera: 'zoom_out',
+        camera: 'speed_zoom_out',
         title: 'BÁN KÍNH DÂN CƯ HIỆN HỮU',
-        origin: { x: 0.50, y: 0.54 },
+        origin: { x: 0.50, y: 0.56 },
         radiusLabel: 'BÁN KÍNH 5 PHÚT',
         radiusRatio: 0.28,
         timeCards: [
@@ -264,7 +267,7 @@ const PRESETS = {
       },
       {
         layout: 'land_doc_reveal',
-        camera: 'zoom_in',
+        camera: 'speed_zoom_in',
         title: 'PHÁP LÝ & QUY HOẠCH',
         ribbonText: 'PHỦ HỒNG • SỔ RIÊNG',
         captionText: 'Không dính quy hoạch • Ranh mốc rõ ràng',
@@ -273,7 +276,7 @@ const PRESETS = {
       },
       {
         layout: 'price_cta',
-        camera: 'zoom_in',
+        camera: 'speed_zoom_in',
         title: 'GIÁ TỐT NHẤT KHU VỰC',
         priceMain: '10 TRIỆU/m²',
         priceSub: 'Thương lượng trực tiếp chủ đất',
@@ -289,17 +292,18 @@ const PRESETS = {
    STATE
    ========================================================================== */
 const state = {
-  theme: 'amber_orange',
+  theme: 'emerald_gold',
   seriesTag: 'HÒN YẾN • PHÚ YÊN',
   ctaLabel: 'ZALO THANH HỮU:',
   nextTopic: '0796.686.655 — Nhận sổ & định vị (DL-1265)',
   darkMap: true,
+  flycamHud: true,
   sfxEnabled: true,
   sfxVolume: 0.9,
   scenes: [],
   activeSceneIdx: 0,
   sceneProgress: 0.72,
-  touchMode: 'none', // 'none' | 'poly' | 'road' | 'route' | 'origin'
+  touchMode: 'none',
   playSingleSceneOnly: false,
   isPlaying: false,
   isExporting: false,
@@ -338,7 +342,7 @@ function initDomRefs() {
 }
 
 /* ==========================================================================
-   HELPERS
+   HELPERS & SPEED-RAMP EASING
    ========================================================================== */
 function escapeAttr(str) {
   return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -346,8 +350,14 @@ function escapeAttr(str) {
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
-function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+function easeOutExpo(t) { return t >= 1 ? 1 : 1 - Math.pow(2, -9 * t); }
+function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
 function easeOutBack(t) { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+// Speed-ramp curve: 78% of motion happens punchily in first 35% of scene, then glides smoothly!
+function speedRamp(t) {
+  const c = clamp01(t);
+  return 0.78 * easeOutExpo(c) + 0.22 * c;
+}
 function slugify(str) {
   return String(str || 'bandat').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'bandat';
@@ -438,7 +448,7 @@ function getSubProg(p, startP, spanP = 0.16, isGhost = false) {
 }
 
 /* ==========================================================================
-   CACHED DARK MOODY SATELLITE GRADING + UNIFIED GEO-CAMERA
+   CACHED DARK MOODY SATELLITE + ORBITAL / SPEED-RAMP CAMERA ENGINE
    ========================================================================== */
 function buildDarkGradedCache(img) {
   try {
@@ -452,7 +462,7 @@ function buildDarkGradedCache(img) {
     c.width = cw; c.height = ch;
     const g = c.getContext('2d');
     if ('filter' in g) {
-      g.filter = 'brightness(0.62) contrast(1.16) saturate(0.60)';
+      g.filter = 'brightness(0.62) contrast(1.16) saturate(0.62)';
       g.drawImage(img, 0, 0, cw, ch);
       g.filter = 'none';
     } else {
@@ -473,7 +483,6 @@ function ensureMockSatelliteCanvas() {
   const g = c.getContext('2d');
   g.fillStyle = '#11181e'; g.fillRect(0, 0, 540, 960);
 
-  // Coastal dark sea strip at top right
   g.fillStyle = '#0c1e2e';
   g.beginPath(); g.moveTo(0, 0); g.lineTo(540, 0); g.lineTo(540, 210); g.quadraticCurveTo(320, 170, 0, 230); g.closePath(); g.fill();
 
@@ -488,7 +497,6 @@ function ensureMockSatelliteCanvas() {
   for (let x = 0; x < 540; x += 60) { g.beginPath(); g.moveTo(x, 210); g.lineTo(x, 960); g.stroke(); }
   for (let y = 210; y < 960; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(540, y); g.stroke(); }
 
-  // Coastal 42m road + residential road
   g.strokeStyle = '#2d3748'; g.lineWidth = 26;
   g.beginPath(); g.moveTo(0, 340); g.lineTo(540, 315); g.stroke();
   g.strokeStyle = '#334155'; g.lineWidth = 16;
@@ -503,13 +511,22 @@ function ensureMockSatelliteCanvas() {
   return c;
 }
 
+// Compute minimum zoom factor so rotating a 1080x1920 image by `rot` never leaves black corners
+function minCoverScaleForRotation(rot) {
+  const c = Math.abs(Math.cos(rot)), s = Math.abs(Math.sin(rot));
+  const W = 1080, H = 1920;
+  return Math.max(c + (H / W) * s, c + (W / H) * s);
+}
+
 function computeCameraTransform(sc, p) {
-  if (!state.isPlaying) return { scale: 1.0, fx: 540, fy: 960, panX: 0, rot: 0 };
+  if (!state.isPlaying) return { scale: 1.0, fx: 540, fy: 960, panX: 0, panY: 0, rot: 0 };
   const W = 1080, H = 1920;
   const mode = sc.camera || 'auto';
-  const ep = easeInOutQuad(clamp01(p));
+  const cp = clamp01(p);
+  const sr = speedRamp(cp);
+  const smooth = easeInOutCubic(cp);
 
-  if (mode === 'static') return { scale: 1.0, fx: W * 0.5, fy: H * 0.5, panX: 0, rot: 0 };
+  if (mode === 'static') return { scale: 1.0, fx: W * 0.5, fy: H * 0.5, panX: 0, panY: 0, rot: 0 };
 
   const getFocus = () => {
     if ((sc.layout === 'plot_extrude' || sc.layout === 'wireframe_hook') && Array.isArray(sc.polygon) && sc.polygon.length >= 3) {
@@ -520,38 +537,87 @@ function computeCameraTransform(sc, p) {
     }
     if (sc.layout === 'radius_zone' && sc.origin) return { fx: sc.origin.x * W, fy: sc.origin.y * H };
     if (sc.layout === 'route_trace' && Array.isArray(sc.routePoints) && sc.routePoints.length >= 2) {
-      const first = sc.routePoints[0], last = sc.routePoints[sc.routePoints.length - 1];
-      return { fx: (first.x + (last.x - first.x) * ep) * W, fy: (first.y + (last.y - first.y) * ep) * H };
+      const pts = sc.routePoints;
+      const trackP = clamp01((cp - 0.06) / 0.66);
+      const fIdx = trackP * (pts.length - 1);
+      const i0 = Math.min(pts.length - 1, Math.floor(fIdx));
+      const i1 = Math.min(pts.length - 1, i0 + 1);
+      const frac = fIdx - i0;
+      return {
+        fx: (pts[i0].x + (pts[i1].x - pts[i0].x) * frac) * W,
+        fy: (pts[i0].y + (pts[i1].y - pts[i0].y) * frac) * H
+      };
     }
     return { fx: W * 0.5, fy: H * 0.5 };
   };
 
   const f = getFocus();
 
-  if (mode === 'auto') {
-    if (sc.layout === 'plot_extrude') return { scale: 1.0 + ep * 0.30, fx: f.fx, fy: f.fy, panX: 0, rot: (ep - 0.5) * 0.04 };
-    if (sc.layout === 'route_trace') return { scale: 1.22 - ep * 0.14, fx: f.fx, fy: f.fy, panX: 0, rot: 0 };
-    if (sc.layout === 'radius_zone') return { scale: 1.24 - ep * 0.24, fx: f.fx, fy: f.fy, panX: 0, rot: 0 };
-    return { scale: 1.0 + ep * 0.09, fx: W * 0.5, fy: H * 0.5, panX: 0, rot: 0 };
+  if (mode === 'orbit_180') {
+    // Full dramatic 180-degree orbit around plot centroid!
+    const rot = easeInOutCubic(cp) * Math.PI; // 0 -> 180 deg
+    const coverS = minCoverScaleForRotation(rot);
+    // Smooth zoom bell curve peaking at 90 deg so corners stay 100% covered
+    const scale = Math.max(1.28, coverS * 1.03);
+    const orbitPanX = Math.sin(rot) * 45;
+    const orbitPanY = (1 - Math.cos(rot)) * 18;
+    return { scale, fx: f.fx, fy: f.fy, panX: orbitPanX, panY: orbitPanY, rot };
   }
-  if (mode === 'rotate_zoom') return { scale: 1.06 + ep * 0.24, fx: f.fx, fy: f.fy, panX: 0, rot: (ep - 0.5) * 0.065 };
-  if (mode === 'zoom_in') return { scale: 1.0 + ep * 0.26, fx: f.fx, fy: f.fy, panX: 0, rot: 0 };
-  if (mode === 'zoom_out') return { scale: 1.24 - ep * 0.24, fx: f.fx, fy: f.fy, panX: 0, rot: 0 };
-  if (mode === 'pan_lr') return { scale: 1.12, fx: W * 0.5, fy: H * 0.5, panX: (ep - 0.5) * -90, rot: 0 };
-  return { scale: 1.0, fx: W * 0.5, fy: H * 0.5, panX: 0, rot: 0 };
+
+  if (mode === 'orbit_arc') {
+    // Cinematic flycam orbit arc: swings -20deg -> +20deg while gliding in an elliptical arc around the plot!
+    const angle = (smooth - 0.5) * (40 * Math.PI / 180);
+    const baseScale = 1.18 + sr * 0.34; // punches in 1.18 -> 1.52x
+    const coverS = minCoverScaleForRotation(angle);
+    const scale = Math.max(baseScale, coverS * 1.02);
+    const orbitPanX = Math.sin((cp - 0.5) * Math.PI) * 75;
+    const orbitPanY = Math.cos((cp - 0.5) * Math.PI) * -32;
+    return { scale, fx: f.fx, fy: f.fy, panX: orbitPanX, panY: orbitPanY, rot: angle };
+  }
+
+  if (mode === 'speed_zoom_in') {
+    return { scale: 1.0 + sr * 0.54, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0 };
+  }
+  if (mode === 'speed_zoom_out') {
+    return { scale: 1.56 - sr * 0.56, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0 };
+  }
+  if (mode === 'pan_lr') {
+    return { scale: 1.24, fx: W * 0.5, fy: H * 0.5, panX: (smooth - 0.5) * -170, panY: 0, rot: 0 };
+  }
+
+  // 'auto' — tailored Speed-Ramp & tracking per layout!
+  if (sc.layout === 'plot_extrude') {
+    const angle = (smooth - 0.5) * (28 * Math.PI / 180);
+    const scale = Math.max(1.06 + sr * 0.44, minCoverScaleForRotation(angle) * 1.02);
+    return { scale, fx: f.fx, fy: f.fy, panX: Math.sin((cp - 0.5) * Math.PI) * 50, panY: 0, rot: angle };
+  }
+  if (sc.layout === 'route_trace') {
+    // Zoom in tracking route tip (1.42x), then pull back in last 25% to reveal entire route (1.06x)
+    const pullBack = clamp01((cp - 0.72) / 0.28);
+    const scale = 1.42 - easeOutCubic(pullBack) * 0.36;
+    return { scale, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: (smooth - 0.5) * 0.08 };
+  }
+  if (sc.layout === 'radius_zone') {
+    return { scale: 1.54 - sr * 0.54, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: (0.5 - smooth) * 0.08 };
+  }
+  return { scale: 1.0 + sr * 0.18, fx: W * 0.5, fy: H * 0.5, panX: 0, panY: 0, rot: 0 };
 }
 
 function applyCameraTransform(g, cam) {
-  if (cam.scale === 1.0 && cam.panX === 0 && cam.rot === 0) return;
+  if (cam.scale === 1.0 && cam.panX === 0 && cam.panY === 0 && cam.rot === 0) return;
   const W = 1080, H = 1920;
-  const extraScale = cam.rot !== 0 ? 1.07 : 1.0; // prevent black corners during gentle aerial rotation
-  const s = cam.scale * extraScale;
-  const maxShiftX = (W * (s - 1)) / 2;
-  const maxShiftY = (H * (s - 1)) / 2;
-  let tx = (W / 2 - cam.fx) * (s - 1) + cam.panX;
-  let ty = (H / 2 - cam.fy) * (s - 1);
+  const s = cam.scale;
+  // Safe pan clamping relative to available margin
+  const coverMin = minCoverScaleForRotation(cam.rot);
+  const availScale = Math.max(0, s - coverMin);
+  const maxShiftX = (W * availScale) * 0.5 + 12;
+  const maxShiftY = (H * availScale) * 0.5 + 12;
+
+  let tx = (W / 2 - cam.fx) * Math.min(0.65, s - 1) + (cam.panX || 0);
+  let ty = (H / 2 - cam.fy) * Math.min(0.65, s - 1) + (cam.panY || 0);
   tx = Math.max(-maxShiftX, Math.min(maxShiftX, tx));
   ty = Math.max(-maxShiftY, Math.min(maxShiftY, ty));
+
   g.translate(W / 2 + tx, H / 2 + ty);
   if (cam.rot) g.rotate(cam.rot);
   g.scale(s, s);
@@ -585,7 +651,6 @@ function drawCoverBackground(g, sc, p, extraDark = 0.08) {
   if (ir > br) dw = dh * ir; else dh = dw / ir;
   g.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
 
-  // If video is playing in darkMap mode, add darkening wash
   const wash = (sc.mediaType === 'video' && state.darkMap) ? Math.max(0.36, extraDark) : extraDark;
   if (wash > 0) {
     g.fillStyle = `rgba(5, 9, 17, ${wash})`;
@@ -595,10 +660,9 @@ function drawCoverBackground(g, sc, p, extraDark = 0.08) {
 
 function drawSpotlightVignette(g, sc) {
   const W = 1080, H = 1920;
-  // Subtle dark spotlight vignette around edges so center map + overlays pop
-  const vig = g.createRadialGradient(W * 0.5, H * 0.5, 280, W * 0.5, H * 0.5, 1140);
+  const vig = g.createRadialGradient(W * 0.5, H * 0.5, 290, W * 0.5, H * 0.5, 1150);
   vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vig.addColorStop(1, 'rgba(3, 6, 12, 0.62)');
+  vig.addColorStop(1, 'rgba(3, 6, 12, 0.64)');
   g.fillStyle = vig; g.fillRect(0, 0, W, H);
 
   if (!sc.imageObj && !sc.videoEl && !state.isExporting) {
@@ -612,14 +676,51 @@ function drawSpotlightVignette(g, sc) {
   }
 }
 
+// Lightweight Flycam Telemetry & Live Rotating Compass HUD (0% lag!)
+function drawFlycamHud(g, cam, th) {
+  if (!state.flycamHud) return;
+  const deg = Math.round((((cam.rot * 180 / Math.PI) % 360) + 360) % 360);
+  const altM = Math.max(45, Math.round(145 / Math.max(0.85, cam.scale)));
+
+  g.save();
+  // Top-right mini rotating compass inside SAFE zone
+  const cx = SAFE.right - 38, cy = SAFE.top + 34;
+  g.fillStyle = 'rgba(7, 11, 18, 0.72)';
+  g.beginPath(); g.arc(cx, cy, 30, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = th.accent + 'AA'; g.lineWidth = 2; g.stroke();
+
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(cam.rot);
+  // North red needle
+  g.fillStyle = '#ef4444';
+  g.beginPath(); g.moveTo(0, -21); g.lineTo(-5, 0); g.lineTo(5, 0); g.closePath(); g.fill();
+  // South white needle
+  g.fillStyle = 'rgba(255,255,255,0.6)';
+  g.beginPath(); g.moveTo(0, 21); g.lineTo(-5, 0); g.lineTo(5, 0); g.closePath(); g.fill();
+  g.restore();
+
+  // Top-left compact altitude / heading telemetry
+  g.font = '700 19px "JetBrains Mono", monospace';
+  g.fillStyle = 'rgba(255,255,255,0.78)';
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  const hudTxt = `ALT ${altM}m • ${String(deg).padStart(3, '0')}°`;
+  g.fillStyle = 'rgba(7, 11, 18, 0.65)';
+  drawRoundRect(g, SAFE.left + 6, SAFE.top + 16, 206, 34, 10); g.fill();
+  g.fillStyle = '#ef4444'; g.beginPath(); g.arc(SAFE.left + 22, SAFE.top + 33, 5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#f8fafc';
+  g.fillText(hudTxt, SAFE.left + 35, SAFE.top + 34);
+  g.restore();
+}
+
 function drawMinimalTopHeader(g, sc, th, p) {
   const enter = easeOutQuart(clamp01(p * 6.5));
-  let curY = SAFE.top + 8 + (1 - enter) * 12;
+  let curY = SAFE.top + (state.flycamHud ? 62 : 8) + (1 - enter) * 12;
 
   const chkClean = document.getElementById('chkCleanNoWatermark');
   const chName = (document.getElementById('channelName')?.value || '').trim();
   if (chkClean && !chkClean.checked && chName) {
-    g.font = '700 23px "Be Vietnam Pro", sans-serif';
+    g.font = '700 22px "Be Vietnam Pro", sans-serif';
     g.fillStyle = 'rgba(255,255,255,0.78)'; g.textAlign = 'center';
     g.fillText(chName, SAFE.cx, curY);
     curY += 26;
@@ -647,17 +748,15 @@ function drawMinimalTopHeader(g, sc, th, p) {
       g.fillStyle = '#ffffff';
       g.fillText(ln, SAFE.cx, ly);
     });
-    curY += 38 + tFit.lines.length * (tFit.size + 10) + 10;
+    curY += 38 + tFit.lines.length * (tFit.size + 10) + 12;
   }
   return curY;
 }
 
-// Compact Corner Time/Info Pills (tucked neatly at bottom-left of SAFE zone — doesn't cover the map!)
 function drawCompactTimeCards(g, cards, th, p, isGhost) {
   if (!Array.isArray(cards) || !cards.length) return;
   const list = cards.slice(0, 3);
-  const pillH = 74;
-  const gap = 12;
+  const pillH = 74, gap = 12;
   const totalH = list.length * pillH + (list.length - 1) * gap;
   const startY = SAFE.bottom - totalH - 18;
   const startX = SAFE.left + 10;
@@ -686,13 +785,11 @@ function drawCompactTimeCards(g, cards, th, p, isGhost) {
     g.fillStyle = th.pillBg; drawRoundRect(g, 0, 0, pillW, pillH, 18); g.fill();
     g.strokeStyle = th.accent; g.lineWidth = 2.5; g.stroke();
 
-    // Accent time chip inside left
     g.fillStyle = th.accent; drawRoundRect(g, 10, 11, tw + 34, pillH - 22, 12); g.fill();
     g.font = '900 25px "JetBrains Mono", monospace';
     g.fillStyle = '#090d14'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(timeStr, 10 + (tw + 34) / 2, pillH / 2 + 1);
 
-    // Concise keyword on right
     const lFit = fitLinesToBox(g, lblStr, pillW - (tw + 68), 1, 25, 18, 800);
     g.font = `800 ${lFit.size}px "Be Vietnam Pro", sans-serif`;
     g.fillStyle = '#ffffff'; g.textAlign = 'left'; g.textBaseline = 'middle';
@@ -702,10 +799,10 @@ function drawCompactTimeCards(g, cards, th, p, isGhost) {
 }
 
 /* ==========================================================================
-   7 CINEMATIC LAND-SALES LAYOUT DRAWERS
+   7 CINEMATIC LAND-SALES LAYOUT DRAWERS (WITH COUNTER-ROTATED LABELS!)
    ========================================================================== */
 
-// 1. WIREFRAME HOOK — Dark Moody Map + Glowing White/Gold Plot Outline + Giant Minimal Stat
+// 1. WIREFRAME HOOK (Polished: translucent fill + corner nodes + clean stat spacing)
 function drawWireframeHookGeo(g, sc, th, p, isGhost) {
   const poly = Array.isArray(sc.polygon) ? sc.polygon : [];
   if (poly.length < 3) return;
@@ -718,6 +815,15 @@ function drawWireframeHookGeo(g, sc, th, p, isGhost) {
   }
 
   g.save();
+  // Subtle translucent fill so viewers immediately recognize it's a land plot
+  g.fillStyle = th.topFill.replace(/[\d.]+\)$/, '0.22)');
+  g.globalAlpha = (isGhost || !state.isPlaying) ? 1 : clamp01((p - 0.14) * 3.0);
+  g.beginPath();
+  g.moveTo(poly[0].x * W, poly[0].y * H);
+  for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x * W, poly[i].y * H);
+  g.closePath(); g.fill();
+
+  g.globalAlpha = 1;
   g.lineJoin = 'round'; g.lineCap = 'round';
   const trace = () => {
     g.beginPath();
@@ -730,17 +836,24 @@ function drawWireframeHookGeo(g, sc, th, p, isGhost) {
       g.lineTo((a.x + (b.x - a.x) * f) * W, (a.y + (b.y - a.y) * f) * H);
     }
   };
-  g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 18; trace(); g.stroke();
+  g.strokeStyle = th.accent + '44'; g.lineWidth = 18; trace(); g.stroke();
   g.strokeStyle = '#ffffff'; g.lineWidth = 6; trace(); g.stroke();
+
+  // Glowing corner boundary pegs
+  if (drawFrac > 0.3) {
+    poly.forEach(pt => {
+      g.fillStyle = th.accent; g.beginPath(); g.arc(pt.x * W, pt.y * H, 9, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke();
+    });
+  }
   g.restore();
 }
 
 function drawWireframeHookUI(g, sc, th, p, contentTop, isGhost) {
   const cx = SAFE.cx;
   const slam = isGhost ? 1 : easeOutBack(clamp01(p * 4.2));
-  const yCenter = 960;
+  const yCenter = 1040; // slightly lower so plot polygon above stays super clear
 
-  // Giant Minimal Stat (e.g. 6XX TRIỆU)
   g.save();
   g.translate(cx, yCenter);
   g.scale(0.8 + slam * 0.2, 0.8 + slam * 0.2);
@@ -751,16 +864,14 @@ function drawWireframeHookUI(g, sc, th, p, contentTop, isGhost) {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineJoin = 'round'; g.lineWidth = 14; g.strokeStyle = 'rgba(0,0,0,0.92)';
   g.strokeText(st, 0, 0);
-  g.fillStyle = th.accent;
-  g.fillText(st, 0, 0);
+  g.fillStyle = th.accent; g.fillText(st, 0, 0);
   g.restore();
 
-  // Concise sub-keyword pill
   const subP = getSubProg(p, 0.24, 0.16, isGhost);
   if (sc.statSub && subP > 0.01) {
     const se = easeOutBack(subP);
     g.save();
-    g.translate(cx, yCenter + 112);
+    g.translate(cx, yCenter + 114);
     g.scale(0.86 + se * 0.14, 0.86 + se * 0.14);
     g.font = '900 32px "Be Vietnam Pro", sans-serif';
     const sw = Math.min(SAFE.width - 40, g.measureText(sc.statSub.toUpperCase()).width + 54);
@@ -771,19 +882,17 @@ function drawWireframeHookUI(g, sc, th, p, contentTop, isGhost) {
     g.restore();
   }
 
-  // Red Stamp
   const stTxt = (sc.stamp || '').trim().toUpperCase();
   const stProg = getSubProg(p, 0.36, 0.14, isGhost);
   if (stTxt && stProg > 0.01) {
     if (!isGhost && state.isPlaying && !state.stampPlayed) { state.stampPlayed = true; playSfx('stamp_slam'); }
     const sScale = 1 + (1 - easeOutCubic(stProg)) * 0.75;
     g.save();
-    g.translate(cx + 145, yCenter - 115);
-    g.rotate(-0.13);
-    g.scale(sScale, sScale);
-    g.font = '900 38px "Be Vietnam Pro", sans-serif';
-    const sw = g.measureText(stTxt).width + 48;
-    g.fillStyle = 'rgba(185, 28, 28, 0.94)'; drawRoundRect(g, -sw / 2, -34, sw, 68, 14); g.fill();
+    g.translate(cx + 150, yCenter - 108);
+    g.rotate(-0.12); g.scale(sScale, sScale);
+    g.font = '900 36px "Be Vietnam Pro", sans-serif';
+    const sw = g.measureText(stTxt).width + 46;
+    g.fillStyle = 'rgba(185, 28, 28, 0.94)'; drawRoundRect(g, -sw / 2, -32, sw, 64, 14); g.fill();
     g.strokeStyle = '#ffffff'; g.lineWidth = 3.5; g.stroke();
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(stTxt, 0, 2);
@@ -791,8 +900,8 @@ function drawWireframeHookUI(g, sc, th, p, contentTop, isGhost) {
   }
 }
 
-// 2. 2.5D EXTRUDED PLOT BLOCK (Geo-locked! Raised orange/gold 3D block + road arrow)
-function drawPlotExtrudeGeo(g, sc, th, p, isGhost) {
+// 2. 2.5D EXTRUDED PLOT BLOCK (With Light Sweep Shine + Counter-Rotated Upright Badges!)
+function drawPlotExtrudeGeo(g, sc, th, p, isGhost, camRot = 0) {
   const poly = Array.isArray(sc.polygon) ? sc.polygon : [];
   const W = 1080, H = 1920;
 
@@ -804,38 +913,46 @@ function drawPlotExtrudeGeo(g, sc, th, p, isGhost) {
       state.lastDrawTickIdx = curSeg; playSfx('draw_tick');
     }
 
-    // Extrusion height rises up smoothly!
-    const rise = (isGhost || !state.isPlaying) ? 1.0 : easeOutBack(clamp01((p - 0.12) * 3.0));
-    const extrudeH = 22 * Math.max(0, rise);
+    const rise = (isGhost || !state.isPlaying) ? 1.0 : easeOutBack(clamp01((p - 0.10) * 3.0));
+    const extrudeH = 24 * Math.max(0, rise);
     const pts = poly.map(pt => ({ x: pt.x * W, y: pt.y * H }));
 
     g.save();
     if (pts.length >= 3 && rise > 0.02) {
-      // Drop shadow on ground
-      g.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      // Ground shadow
+      g.fillStyle = 'rgba(0, 0, 0, 0.48)';
       g.beginPath();
-      g.moveTo(pts[0].x + 10, pts[0].y + 14);
-      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x + 10, pts[i].y + 14);
+      g.moveTo(pts[0].x + 12, pts[0].y + 15);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x + 12, pts[i].y + 15);
       g.closePath(); g.fill();
 
-      // 2.5D Side Extrusion Walls (from ground up to raised top cap)
+      // 2.5D Side Walls
       g.fillStyle = th.sideFill;
       for (let i = 0; i < pts.length; i++) {
         const a = pts[i], b = pts[(i + 1) % pts.length];
         g.beginPath();
-        g.moveTo(a.x, a.y);
-        g.lineTo(b.x, b.y);
-        g.lineTo(b.x, b.y - extrudeH);
-        g.lineTo(a.x, a.y - extrudeH);
+        g.moveTo(a.x, a.y); g.lineTo(b.x, b.y);
+        g.lineTo(b.x, b.y - extrudeH); g.lineTo(a.x, a.y - extrudeH);
         g.closePath(); g.fill();
       }
 
-      // Luminous Top Face (raised by extrudeH)
-      g.fillStyle = th.topFill;
+      // Luminous Top Face + Diagonal Light Sweep Shine!
+      g.save();
       g.beginPath();
       g.moveTo(pts[0].x, pts[0].y - extrudeH);
       for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y - extrudeH);
-      g.closePath(); g.fill();
+      g.closePath();
+      g.fillStyle = th.topFill; g.fill();
+      if (state.isPlaying) {
+        g.clip();
+        const sweepX = ((p * 2.2) % 1.4 - 0.2) * W;
+        const shine = g.createLinearGradient(sweepX - 110, 0, sweepX + 110, 240);
+        shine.addColorStop(0, 'rgba(255,255,255,0)');
+        shine.addColorStop(0.5, 'rgba(255,255,255,0.36)');
+        shine.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = shine; g.fillRect(0, 0, W, H);
+      }
+      g.restore();
     }
 
     // Crisp Glowing Top Border
@@ -854,7 +971,6 @@ function drawPlotExtrudeGeo(g, sc, th, p, isGhost) {
     g.strokeStyle = th.stroke + '55'; g.lineWidth = 16; traceTop(); g.stroke();
     g.strokeStyle = th.stroke; g.lineWidth = 7; traceTop(); g.stroke();
 
-    // Editable numbered pins when tapping polygon corners
     if (!state.isPlaying && !state.isExporting && state.touchMode === 'poly') {
       pts.forEach((pt, idx) => {
         g.fillStyle = '#ffffff'; g.strokeStyle = '#ef4444'; g.lineWidth = 4;
@@ -866,8 +982,8 @@ function drawPlotExtrudeGeo(g, sc, th, p, isGhost) {
     }
     g.restore();
 
-    // Minimalist Floating Area Badge centered on top face
-    const areaProg = getSubProg(p, 0.24, 0.18, isGhost);
+    // Floating Area Badge — counter-rotated by -camRot so it stays 100% upright even during 180deg spin!
+    const areaProg = getSubProg(p, 0.22, 0.18, isGhost);
     if (sc.areaText && pts.length >= 3 && areaProg > 0.01) {
       if (!isGhost && areaProg > 0.25 && state.isPlaying && state.lastPopStep < 1) { state.lastPopStep = 1; playSfx('pop'); }
       const cx = pts.reduce((s, pt) => s + pt.x, 0) / pts.length;
@@ -875,32 +991,31 @@ function drawPlotExtrudeGeo(g, sc, th, p, isGhost) {
       const ae = easeOutBack(areaProg);
       g.save();
       g.translate(cx, cy);
+      if (camRot) g.rotate(-camRot);
       g.scale(0.84 + ae * 0.16, 0.84 + ae * 0.16);
       const hasSub = Boolean(sc.areaSub);
-      g.font = '900 42px "Be Vietnam Pro", sans-serif';
+      g.font = '900 40px "Be Vietnam Pro", sans-serif';
       const w1 = g.measureText(sc.areaText.toUpperCase()).width;
       g.font = '800 22px "Be Vietnam Pro", sans-serif';
       const w2 = hasSub ? g.measureText(sc.areaSub.toUpperCase()).width : 0;
       const bw = Math.max(w1, w2) + 52;
-      const bh = hasSub ? 104 : 70;
+      const bh = hasSub ? 102 : 68;
       g.fillStyle = th.pillBg; drawRoundRect(g, -bw / 2, -bh / 2, bw, bh, 18); g.fill();
       g.strokeStyle = th.stroke; g.lineWidth = 3.5; g.stroke();
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '900 40px "Be Vietnam Pro", sans-serif';
-      g.fillStyle = '#ffffff';
+      g.font = '900 38px "Be Vietnam Pro", sans-serif'; g.fillStyle = '#ffffff';
       g.fillText(sc.areaText.toUpperCase(), 0, hasSub ? -15 : 2);
       if (hasSub) {
-        g.font = '800 22px "Be Vietnam Pro", sans-serif';
-        g.fillStyle = th.accent;
-        g.fillText(sc.areaSub.toUpperCase(), 0, 26);
+        g.font = '800 21px "Be Vietnam Pro", sans-serif'; g.fillStyle = th.accent;
+        g.fillText(sc.areaSub.toUpperCase(), 0, 25);
       }
       g.restore();
     }
   }
 
-  // Road Width Double-Headed Arrow
+  // Road Width Double-Headed Arrow (counter-rotated text label!)
   const road = Array.isArray(sc.roadLine) ? sc.roadLine : [];
-  const roadProg = getSubProg(p, 0.50, 0.20, isGhost);
+  const roadProg = getSubProg(p, 0.48, 0.20, isGhost);
   if (road.length === 2 && roadProg > 0.01) {
     if (!isGhost && roadProg > 0.25 && state.isPlaying && state.lastPopStep < 2) { state.lastPopStep = 2; playSfx('chime'); }
     const x1 = road[0].x * W, y1 = road[0].y * H, x2 = road[1].x * W, y2 = road[1].y * H;
@@ -923,27 +1038,30 @@ function drawPlotExtrudeGeo(g, sc, th, p, isGhost) {
     head(ax2, ay2, ang); head(ax1, ay1, ang + Math.PI);
 
     if (sc.roadText) {
+      g.save();
+      g.translate(mx, my);
+      if (camRot) g.rotate(-camRot);
       g.font = '900 28px "Be Vietnam Pro", sans-serif';
       const rw = g.measureText(sc.roadText.toUpperCase()).width + 40;
-      g.fillStyle = th.pillBg; drawRoundRect(g, mx - rw / 2, my - 24, rw, 48, 14); g.fill();
+      g.fillStyle = th.pillBg; drawRoundRect(g, -rw / 2, -24, rw, 48, 14); g.fill();
       g.strokeStyle = th.stroke; g.lineWidth = 2.5; g.stroke();
       g.fillStyle = th.accent; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(sc.roadText.toUpperCase(), mx, my + 2);
+      g.fillText(sc.roadText.toUpperCase(), 0, 2);
+      g.restore();
     }
     g.restore();
   }
 }
 
-// 3. REAL-ROAD POLYLINE ROUTE TRACE (Geo-locked! Tap multiple waypoints along real roads)
-function drawRouteTraceGeo(g, sc, th, p, isGhost) {
+// 3. REAL-ROAD POLYLINE ROUTE TRACE (Counter-rotated pins & end label!)
+function drawRouteTraceGeo(g, sc, th, p, isGhost, camRot = 0) {
   const pts = Array.isArray(sc.routePoints) ? sc.routePoints : [];
   if (pts.length < 1) return;
   const W = 1080, H = 1920;
   const pxPts = pts.map(pt => ({ x: pt.x * W, y: pt.y * H }));
 
   if (pxPts.length >= 2) {
-    const drawFrac = isGhost ? 1 : easeOutCubic(clamp01((p - 0.08) / 0.62));
-    // Measure total polyline length
+    const drawFrac = isGhost ? 1 : easeOutCubic(clamp01((p - 0.06) / 0.64));
     const segLens = [];
     let totalLen = 0;
     for (let i = 0; i < pxPts.length - 1; i++) {
@@ -974,21 +1092,20 @@ function drawRouteTraceGeo(g, sc, th, p, isGhost) {
 
     g.save();
     g.lineJoin = 'round'; g.lineCap = 'round';
-    // Outer neon glow
-    g.strokeStyle = th.routeGlow; g.lineWidth = 24; tracePolyline(); g.stroke();
-    // Main crisp road line
+    g.strokeStyle = th.routeGlow; g.lineWidth = 26; tracePolyline(); g.stroke();
     g.strokeStyle = th.route; g.lineWidth = 10; tracePolyline(); g.stroke();
-    // Inner bright core
     g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.setLineDash([16, 14]); tracePolyline(); g.stroke();
     g.setLineDash([]);
 
-    // Moving luminous beacon head
+    // Moving beacon with pulse ring
+    const pulseR = 14 + Math.sin(performance.now() * 0.012) * 5;
+    g.strokeStyle = th.route; g.lineWidth = 3.5;
+    g.beginPath(); g.arc(tipX, tipY, pulseR + 8, 0, Math.PI * 2); g.stroke();
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(tipX, tipY, 13, 0, Math.PI * 2); g.fill();
     g.strokeStyle = th.route; g.lineWidth = 5; g.stroke();
     g.restore();
 
-    // End Destination Label Pill when route finishes
-    if (drawFrac > 0.88 && sc.routeEndLabel) {
+    if (drawFrac > 0.85 && sc.routeEndLabel) {
       if (!isGhost && state.isPlaying && state.lastPopStep < 1) { state.lastPopStep = 1; playSfx('pin_drop'); }
       const endPt = pxPts[pxPts.length - 1];
       const lbl = sc.routeEndLabel.toUpperCase();
@@ -996,16 +1113,17 @@ function drawRouteTraceGeo(g, sc, th, p, isGhost) {
       g.font = '900 26px "Be Vietnam Pro", sans-serif';
       const rw = g.measureText(lbl).width + 42;
       const lx = Math.max(SAFE.left + rw / 2, Math.min(SAFE.right - rw / 2, endPt.x));
-      const ly = Math.max(SAFE.top + 110, endPt.y - 44);
-      g.fillStyle = th.pillBg; drawRoundRect(g, lx - rw / 2, ly - 24, rw, 48, 14); g.fill();
+      const ly = Math.max(SAFE.top + 130, endPt.y - 44);
+      g.translate(lx, ly);
+      if (camRot) g.rotate(-camRot);
+      g.fillStyle = th.pillBg; drawRoundRect(g, -rw / 2, -24, rw, 48, 14); g.fill();
       g.strokeStyle = th.accent; g.lineWidth = 3; g.stroke();
       g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(lbl, lx, ly + 1);
+      g.fillText(lbl, 0, 1);
       g.restore();
     }
   }
 
-  // Show waypoint numbers while editing route
   if (!state.isPlaying && !state.isExporting && state.touchMode === 'route') {
     pxPts.forEach((pt, idx) => {
       g.fillStyle = '#ffffff'; g.strokeStyle = th.route; g.lineWidth = 4;
@@ -1016,10 +1134,10 @@ function drawRouteTraceGeo(g, sc, th, p, isGhost) {
     });
   }
 
-  // Start Pin (Lô Đất)
   const startPt = pxPts[0];
   g.save();
   g.translate(startPt.x, startPt.y);
+  if (camRot) g.rotate(-camRot);
   g.fillStyle = '#ef4444';
   g.beginPath(); g.moveTo(0, 0);
   g.bezierCurveTo(-28, -30, -30, -64, 0, -64);
@@ -1037,12 +1155,12 @@ function drawRouteTraceGeo(g, sc, th, p, isGhost) {
   g.restore();
 }
 
-// 4. EXPANDING RADIUS ZONE CIRCLE (Geo-locked! Translucent emerald radar circle + badge)
-function drawRadiusZoneGeo(g, sc, th, p, isGhost) {
+// 4. EXPANDING RADIUS ZONE (FIXED: label NEVER overlaps top title!)
+function drawRadiusZoneGeo(g, sc, th, p, isGhost, camRot = 0) {
   const W = 1080, H = 1920;
-  const orig = sc.origin || { x: 0.5, y: 0.54 };
+  const orig = sc.origin || { x: 0.5, y: 0.56 };
   const ox = orig.x * W, oy = orig.y * H;
-  const maxR = Math.max(150, Math.min(440, (Number(sc.radiusRatio) || 0.30) * W));
+  const maxR = Math.max(150, Math.min(430, (Number(sc.radiusRatio) || 0.29) * W));
   const expand = isGhost ? 1 : easeOutQuart(clamp01(p * 2.2));
   const curR = maxR * expand;
 
@@ -1051,11 +1169,9 @@ function drawRadiusZoneGeo(g, sc, th, p, isGhost) {
   }
 
   g.save();
-  // Translucent radius fill
   g.fillStyle = th.radiusFill;
   g.beginPath(); g.arc(ox, oy, curR, 0, Math.PI * 2); g.fill();
 
-  // Crisp outer circle + inner dashed ring
   g.strokeStyle = th.radiusStroke; g.lineWidth = 6;
   g.beginPath(); g.arc(ox, oy, curR, 0, Math.PI * 2); g.stroke();
 
@@ -1063,47 +1179,55 @@ function drawRadiusZoneGeo(g, sc, th, p, isGhost) {
   g.beginPath(); g.arc(ox, oy, curR * 0.55, 0, Math.PI * 2); g.stroke();
   g.setLineDash([]);
 
-  // Rotating subtle radar sweep line during playback
-  if (state.isPlaying && expand > 0.4) {
+  // Radar sweep wave
+  if (state.isPlaying && expand > 0.35) {
+    const waveR = ((p * 2.0) % 1.0) * curR;
+    g.strokeStyle = th.radiusStroke; g.lineWidth = 3;
+    g.globalAlpha = 1 - (waveR / Math.max(1, curR));
+    g.beginPath(); g.arc(ox, oy, waveR, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = 1;
+
     const ang = (p * Math.PI * 2.4) - Math.PI / 2;
     g.strokeStyle = th.radiusStroke; g.lineWidth = 4;
     g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(ang) * curR, oy + Math.sin(ang) * curR); g.stroke();
   }
 
-  // Radius label pill at top edge of circle
-  if (sc.radiusLabel && expand > 0.5) {
-    const lbl = sc.radiusLabel.toUpperCase();
-    g.font = '900 28px "JetBrains Mono", monospace';
-    const lw = g.measureText(lbl).width + 44;
-    g.fillStyle = th.pillBg; drawRoundRect(g, ox - lw / 2, oy - curR - 26, lw, 52, 16); g.fill();
-    g.strokeStyle = th.radiusStroke; g.lineWidth = 3; g.stroke();
-    g.fillStyle = th.radiusStroke; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(lbl, ox, oy - curR + 1);
-  }
-
   // Center Origin Dot
   g.fillStyle = '#ef4444'; g.beginPath(); g.arc(ox, oy, 18, 0, Math.PI * 2); g.fill();
   g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.stroke();
+
+  // Radius label placed cleanly JUST BELOW center pin (never collides with top title even at 1.55x zoom!)
+  if (sc.radiusLabel && expand > 0.45) {
+    const lbl = sc.radiusLabel.toUpperCase();
+    g.save();
+    g.translate(ox, oy + 54);
+    if (camRot) g.rotate(-camRot);
+    g.font = '900 26px "JetBrains Mono", monospace';
+    const lw = g.measureText(lbl).width + 40;
+    g.fillStyle = th.pillBg; drawRoundRect(g, -lw / 2, -24, lw, 48, 15); g.fill();
+    g.strokeStyle = th.radiusStroke; g.lineWidth = 3; g.stroke();
+    g.fillStyle = th.radiusStroke; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(lbl, 0, 1);
+    g.restore();
+  }
   g.restore();
 }
 
-// 5. PRICE HOOK (Minimal numbers + Stamp + 3 Short Chips)
+// 5. PRICE HOOK
 function drawPriceHook(g, sc, th, p, contentTop, isGhost) {
   const cx = SAFE.cx;
   const slam = isGhost ? 1 : easeOutBack(clamp01(p * 4.5));
-  const priceY = contentTop + 260;
+  const priceY = contentTop + 250;
 
   g.save();
-  g.translate(cx, priceY);
-  g.scale(0.78 + slam * 0.22, 0.78 + slam * 0.22);
+  g.translate(cx, priceY); g.scale(0.78 + slam * 0.22, 0.78 + slam * 0.22);
   const pTxt = (sc.priceMain || '6XX TRIỆU').toUpperCase();
   let fSize = 114;
   g.font = `900 ${fSize}px "Be Vietnam Pro", sans-serif`;
   while (g.measureText(pTxt).width > SAFE.width - 32 && fSize > 52) { fSize -= 6; g.font = `900 ${fSize}px "Be Vietnam Pro", sans-serif`; }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineJoin = 'round'; g.lineWidth = 15; g.strokeStyle = 'rgba(0,0,0,0.9)';
-  g.strokeText(pTxt, 0, 0);
-  g.fillStyle = th.accent; g.fillText(pTxt, 0, 0);
+  g.strokeText(pTxt, 0, 0); g.fillStyle = th.accent; g.fillText(pTxt, 0, 0);
   g.restore();
 
   const stTxt = (sc.stamp || 'FULL THỔ CƯ').trim().toUpperCase();
@@ -1112,11 +1236,10 @@ function drawPriceHook(g, sc, th, p, contentTop, isGhost) {
     if (!isGhost && state.isPlaying && !state.stampPlayed) { state.stampPlayed = true; playSfx('stamp_slam'); }
     const sScale = 1 + (1 - easeOutCubic(stProg)) * 0.8;
     g.save();
-    g.translate(cx + 125, priceY - 115);
-    g.rotate(-0.14); g.scale(sScale, sScale);
-    g.font = '900 42px "Be Vietnam Pro", sans-serif';
-    const sw = g.measureText(stTxt).width + 52;
-    g.fillStyle = 'rgba(185, 28, 28, 0.94)'; drawRoundRect(g, -sw / 2, -36, sw, 72, 14); g.fill();
+    g.translate(cx + 125, priceY - 112); g.rotate(-0.14); g.scale(sScale, sScale);
+    g.font = '900 40px "Be Vietnam Pro", sans-serif';
+    const sw = g.measureText(stTxt).width + 50;
+    g.fillStyle = 'rgba(185, 28, 28, 0.94)'; drawRoundRect(g, -sw / 2, -35, sw, 70, 14); g.fill();
     g.strokeStyle = '#ffffff'; g.lineWidth = 3.5; g.stroke();
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(stTxt, 0, 2);
@@ -1126,7 +1249,7 @@ function drawPriceHook(g, sc, th, p, contentTop, isGhost) {
   const badges = (Array.isArray(sc.hookBadges) && sc.hookBadges.length ? sc.hookBadges : ['159m²', 'Ngang 6,5m', 'Đường ô tô']).slice(0, 3);
   const gap = 12, totalW = SAFE.width - 20;
   const bw = Math.floor((totalW - gap * (badges.length - 1)) / badges.length);
-  const by = priceY + 130;
+  const by = priceY + 128;
 
   badges.forEach((txt, i) => {
     const bp = getSubProg(p, 0.34 + i * 0.12, 0.16, isGhost);
@@ -1147,13 +1270,13 @@ function drawPriceHook(g, sc, th, p, contentTop, isGhost) {
   });
 }
 
-// 6. LAND DOC / REAL PHOTO SLIDE-UP REVEAL
+// 6. LAND DOC / REAL PHOTO SLIDE-UP
 function drawLandDocReveal(g, sc, th, p, contentTop, isGhost) {
   const enter = isGhost ? 1 : easeOutQuart(clamp01(p * 3.4));
   const boxW = SAFE.width - 24;
-  const boxH = Math.min(700, SAFE.bottom - contentTop - 130);
+  const boxH = Math.min(680, SAFE.bottom - contentTop - 130);
   const bx = SAFE.cx;
-  const by = contentTop + (SAFE.bottom - contentTop - boxH) / 2 + 12 + (1 - enter) * 140;
+  const by = contentTop + (SAFE.bottom - contentTop - boxH) / 2 + 10 + (1 - enter) * 140;
 
   if (!isGhost && p > 0.15 && state.isPlaying && state.lastPopStep < 0) { state.lastPopStep = 0; playSfx('stamp_slam'); }
 
@@ -1206,11 +1329,11 @@ function drawLandDocReveal(g, sc, th, p, contentTop, isGhost) {
   }
 }
 
-// 7. PRICE CTA
+// 7. PRICE CTA (with animated Light Sweep across CTA button!)
 function drawPriceCta(g, sc, th, p, contentTop, isGhost) {
   const cx = SAFE.cx;
   const slam = isGhost ? 1 : easeOutBack(clamp01(p * 4.5));
-  const priceY = contentTop + 235;
+  const priceY = contentTop + 215;
 
   g.save();
   g.translate(cx, priceY); g.scale(0.8 + slam * 0.2, 0.8 + slam * 0.2);
@@ -1229,7 +1352,7 @@ function drawPriceCta(g, sc, th, p, contentTop, isGhost) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,0.85)';
     sFit.lines.forEach((ln, i) => {
-      const ly = priceY + 104 + i * (sFit.size + 10);
+      const ly = priceY + 100 + i * (sFit.size + 10);
       g.strokeText(ln, cx, ly); g.fillStyle = '#ffffff'; g.fillText(ln, cx, ly);
     });
   }
@@ -1240,7 +1363,7 @@ function drawPriceCta(g, sc, th, p, contentTop, isGhost) {
     if (!isGhost && state.isPlaying && !state.stampPlayed) { state.stampPlayed = true; playSfx('stamp_slam'); }
     const sScale = 1 + (1 - easeOutCubic(stProg)) * 0.78;
     g.save();
-    g.translate(cx + 150, priceY - 115); g.rotate(-0.14); g.scale(sScale, sScale);
+    g.translate(cx + 150, priceY - 108); g.rotate(-0.14); g.scale(sScale, sScale);
     g.font = '900 38px "Be Vietnam Pro", sans-serif';
     const sw = g.measureText(stTxt).width + 48;
     g.fillStyle = 'rgba(185, 28, 28, 0.94)'; drawRoundRect(g, -sw / 2, -34, sw, 68, 14); g.fill();
@@ -1250,7 +1373,7 @@ function drawPriceCta(g, sc, th, p, contentTop, isGhost) {
     g.restore();
   }
 
-  const ctaProg = getSubProg(p, 0.44, 0.2, isGhost);
+  const ctaProg = getSubProg(p, 0.42, 0.2, isGhost);
   const ctaHdr = (state.ctaLabel || '').trim().toUpperCase();
   const ctaBody = (state.nextTopic || '').trim();
   if (ctaProg > 0.01 && (ctaHdr || ctaBody)) {
@@ -1261,10 +1384,25 @@ function drawPriceCta(g, sc, th, p, contentTop, isGhost) {
     const boxH = (ctaHdr && ctaBody) ? (tFit.lines.length > 1 ? 174 : 144) : 114;
 
     g.save();
-    g.translate(cx, Math.min(SAFE.bottom - boxH / 2 - 22, priceY + 315));
+    g.translate(cx, Math.min(SAFE.bottom - boxH / 2 - 22, priceY + 305));
     g.scale(0.86 + ce * 0.14, 0.86 + ce * 0.14);
     g.fillStyle = th.ctaBg; drawRoundRect(g, -boxW / 2, -boxH / 2, boxW, boxH, 24); g.fill();
-    g.strokeStyle = '#ffffff'; g.lineWidth = 3.5; g.stroke();
+
+    // Animated diagonal shine across CTA box
+    if (state.isPlaying) {
+      g.save();
+      drawRoundRect(g, -boxW / 2, -boxH / 2, boxW, boxH, 24); g.clip();
+      const sx = (((p * 1.8) % 1.3) - 0.15) * boxW - boxW / 2;
+      const sh = g.createLinearGradient(sx - 70, -boxH / 2, sx + 70, boxH / 2);
+      sh.addColorStop(0, 'rgba(255,255,255,0)');
+      sh.addColorStop(0.5, 'rgba(255,255,255,0.34)');
+      sh.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = sh; g.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      g.restore();
+    }
+
+    g.strokeStyle = '#ffffff'; g.lineWidth = 3.5;
+    drawRoundRect(g, -boxW / 2, -boxH / 2, boxW, boxH, 24); g.stroke();
     g.textAlign = 'center'; g.textBaseline = 'middle';
     if (ctaHdr && ctaBody) {
       g.font = '800 23px "Be Vietnam Pro", sans-serif';
@@ -1298,7 +1436,7 @@ function drawSafeZoneGuide(g) {
 }
 
 /* ==========================================================================
-   MASTER RENDER LOOP
+   MASTER RENDER LOOP WITH ZOOM-PUNCH TRANSITIONS
    ========================================================================== */
 function renderCompositeFrame(nowTs, dt) {
   if (!ctx) return;
@@ -1316,12 +1454,18 @@ function renderCompositeFrame(nowTs, dt) {
     else playSfx('whoosh');
   }
 
-  const renderSingle = (targetSc, prog, alpha, isGhost) => {
+  const renderSingle = (targetSc, prog, alpha, isGhost, transScale = 1.0) => {
     if (!targetSc || alpha <= 0.01) return;
     ctx.save();
     ctx.globalAlpha = clamp01(alpha);
 
-    const extraDark = targetSc.layout === 'wireframe_hook' ? 0.52
+    if (transScale !== 1.0) {
+      ctx.translate(540, 960);
+      ctx.scale(transScale, transScale);
+      ctx.translate(-540, -960);
+    }
+
+    const extraDark = targetSc.layout === 'wireframe_hook' ? 0.50
       : ((targetSc.layout === 'land_doc_reveal' || targetSc.layout === 'price_cta' || targetSc.layout === 'price_hook') ? 0.42 : 0.08);
 
     // 1. Geo-locked World Layer (Satellite + 2.5D Plot + Traced Road + Radius Circle)
@@ -1330,13 +1474,14 @@ function renderCompositeFrame(nowTs, dt) {
     applyCameraTransform(ctx, cam);
     drawCoverBackground(ctx, targetSc, prog, extraDark);
     if (targetSc.layout === 'wireframe_hook') drawWireframeHookGeo(ctx, targetSc, th, prog, isGhost);
-    else if (targetSc.layout === 'plot_extrude') drawPlotExtrudeGeo(ctx, targetSc, th, prog, isGhost);
-    else if (targetSc.layout === 'route_trace') drawRouteTraceGeo(ctx, targetSc, th, prog, isGhost);
-    else if (targetSc.layout === 'radius_zone') drawRadiusZoneGeo(ctx, targetSc, th, prog, isGhost);
+    else if (targetSc.layout === 'plot_extrude') drawPlotExtrudeGeo(ctx, targetSc, th, prog, isGhost, cam.rot);
+    else if (targetSc.layout === 'route_trace') drawRouteTraceGeo(ctx, targetSc, th, prog, isGhost, cam.rot);
+    else if (targetSc.layout === 'radius_zone') drawRadiusZoneGeo(ctx, targetSc, th, prog, isGhost, cam.rot);
     ctx.restore();
 
-    // 2. Screen-locked UI Layer (always crisp inside SAFE zone!)
+    // 2. Screen-locked UI Layer (always crisp & upright inside SAFE zone!)
     drawSpotlightVignette(ctx, targetSc);
+    drawFlycamHud(ctx, cam, th);
     const cTop = drawMinimalTopHeader(ctx, targetSc, th, prog);
 
     if (targetSc.layout === 'wireframe_hook') drawWireframeHookUI(ctx, targetSc, th, prog, cTop, isGhost);
@@ -1347,15 +1492,22 @@ function renderCompositeFrame(nowTs, dt) {
     ctx.restore();
   };
 
+  // Zoom-Punch Transition between scenes!
   const scElapsed = Math.max(0, state.currentTime - (sc.startTime || 0));
-  const TRANS_SEC = 0.34;
+  const TRANS_SEC = 0.36;
   if (state.isPlaying && state.activeSceneIdx > 0 && scElapsed < TRANS_SEC && !state.playSingleSceneOnly) {
     const prevSc = state.scenes[state.activeSceneIdx - 1];
     const tf = easeOutCubic(clamp01(scElapsed / TRANS_SEC));
-    renderSingle(prevSc, 1.0, 1.0, true);
-    renderSingle(sc, state.sceneProgress, tf, false);
+    renderSingle(prevSc, 1.0, 1.0 - tf, true, 1.0 + tf * 0.14);
+    renderSingle(sc, state.sceneProgress, tf, false, 0.90 + tf * 0.10);
+    // Subtle cinematic flash peak at midpoint
+    const flash = Math.sin(tf * Math.PI) * 0.11;
+    if (flash > 0.005) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${flash})`;
+      ctx.fillRect(0, 0, 1080, 1920);
+    }
   } else {
-    renderSingle(sc, state.sceneProgress, 1.0, false);
+    renderSingle(sc, state.sceneProgress, 1.0, false, 1.0);
   }
 
   // Thin progress bar
@@ -1384,7 +1536,7 @@ function renderCompositeFrame(nowTs, dt) {
 }
 
 /* ==========================================================================
-   INTERACTIVE TOUCH TOOLS + UNDO / RESET POSITION (CHẤM LẠI NẾU SAI)
+   INTERACTIVE TOUCH TOOLS + UNDO / RESET POSITION
    ========================================================================== */
 function updateInteractiveToolbar() {
   const host = document.getElementById('touchToolsHost');
@@ -1431,7 +1583,7 @@ function updateInteractiveToolbar() {
   } else if (sc.layout === 'radius_zone') {
     makeBtn('📍 Chọn tâm vòng tròn', 'origin');
     makeBtn('🔄 Đặt lại giữa ảnh', null, () => {
-      sc.origin = { x: 0.5, y: 0.54 }; showToast('Đã đưa tâm bán kính về giữa ảnh!');
+      sc.origin = { x: 0.5, y: 0.56 }; showToast('Đã đưa tâm bán kính về giữa ảnh!');
     }, 'warn-chip');
   } else {
     state.touchMode = 'none';
@@ -1440,7 +1592,7 @@ function updateInteractiveToolbar() {
   const tips = {
     poly: 'Chạm từng góc lô đất trên ảnh (tối thiểu 3 điểm)',
     road: 'Chạm điểm 1 rồi điểm 2 để vẽ mũi tên đo đường',
-    route: 'Chạm vị trí Lô Đất trước, rồi chấm tiếp dọc theo con đường tới đích',
+    route: 'Chạm vị trí Lô Đất trước, rồi chấm tiếp 3–5 điểm dọc theo con đường tới đích',
     origin: 'Chạm vào đúng vị trí Lô Đất để đặt tâm vòng bán kính'
   };
   if (state.touchMode !== 'none' && tips[state.touchMode]) {
@@ -1480,7 +1632,7 @@ function handleCanvasPointerDown(e) {
 }
 
 /* ==========================================================================
-   CINEMATIC DEEP SFX ENGINE (LESS ARCADE, WARMER & SMOOTHER)
+   CINEMATIC DEEP SFX ENGINE
    ========================================================================== */
 function ensureAudioCtx() {
   try {
@@ -1525,13 +1677,11 @@ function playSfx(type, forcePreview = false) {
     const now = ac.currentTime;
 
     if (type === 'sub_hit') {
-      // Deep cinema bass drop
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(115, now); o.frequency.exponentialRampToValueAtTime(34, now + 0.42);
       g.gain.setValueAtTime(0.38 * v, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
       o.connect(g); connectAll(g); o.start(now); o.stop(now + 0.48);
     } else if (type === 'whoosh') {
-      // Smooth low-passed air whoosh
       const sz = Math.max(1, Math.floor(ac.sampleRate * 0.28));
       const buf = ac.createBuffer(1, sz, ac.sampleRate);
       const d = buf.getChannelData(0); for (let i = 0; i < sz; i++) d[i] = Math.random() * 2 - 1;
@@ -1541,20 +1691,17 @@ function playSfx(type, forcePreview = false) {
       const g = ac.createGain(); g.gain.setValueAtTime(0.008, now); g.gain.linearRampToValueAtTime(0.18 * v, now + 0.10); g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       n.connect(f); f.connect(g); connectAll(g); n.start(now);
     } else if (type === 'draw_tick') {
-      // Soft tactile UI click (not harsh square wave)
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(680, now); o.frequency.exponentialRampToValueAtTime(320, now + 0.035);
       g.gain.setValueAtTime(0.11 * v, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
       o.connect(g); connectAll(g); o.start(now); o.stop(now + 0.045);
     } else if (type === 'pin_drop' || type === 'radar_ping') {
-      // Warm resonant sonar ping
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(type === 'radar_ping' ? 520 : 660, now);
       o.frequency.exponentialRampToValueAtTime(type === 'radar_ping' ? 780 : 880, now + 0.12);
       g.gain.setValueAtTime(0.16 * v, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       o.connect(g); connectAll(g); o.start(now); o.stop(now + 0.30);
     } else if (type === 'stamp_slam') {
-      // Solid muted thud
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(135, now); o.frequency.exponentialRampToValueAtTime(42, now + 0.18);
       g.gain.setValueAtTime(0.36 * v, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
@@ -2088,11 +2235,17 @@ function normalizeScene(raw, idx, total) {
   if (!LAYOUT_ORDER.includes(layout)) {
     layout = idx === 0 ? 'wireframe_hook' : (idx === total - 1 ? 'price_cta' : 'plot_extrude');
   }
+  let cam = o.camera;
+  if (cam === 'zoom_in') cam = 'speed_zoom_in';
+  if (cam === 'zoom_out') cam = 'speed_zoom_out';
+  if (cam === 'rotate_zoom') cam = 'orbit_arc';
+  if (!CAMERA_MODES[cam]) cam = 'auto';
+
   const title = String(o.title || `Cảnh ${idx + 1}`).trim();
   const voice = String(o.voice || title).trim();
   return {
     layout,
-    camera: CAMERA_MODES[o.camera] ? o.camera : 'auto',
+    camera: cam,
     title,
     statMain: String(o.statMain || o.priceMain || '6XX TRIỆU').trim(),
     statSub: String(o.statSub || '159 m² • FULL THỔ CƯ').trim(),
@@ -2110,9 +2263,9 @@ function normalizeScene(raw, idx, total) {
     routePoints: Array.isArray(o.routePoints) && o.routePoints.length >= 2 ? o.routePoints.map(p => ({ x: Number(p.x) || 0.5, y: Number(p.y) || 0.5 })) : [
       { x: 0.36, y: 0.66 }, { x: 0.48, y: 0.50 }, { x: 0.68, y: 0.30 }
     ],
-    origin: o.origin && typeof o.origin === 'object' ? { x: Number(o.origin.x) || 0.5, y: Number(o.origin.y) || 0.54 } : { x: 0.5, y: 0.54 },
+    origin: o.origin && typeof o.origin === 'object' ? { x: Number(o.origin.x) || 0.5, y: Number(o.origin.y) || 0.56 } : { x: 0.5, y: 0.56 },
     radiusLabel: String(o.radiusLabel || 'BÁN KÍNH 1,2 KM').trim(),
-    radiusRatio: Number(o.radiusRatio) || 0.30,
+    radiusRatio: Number(o.radiusRatio) || 0.29,
     timeCards: Array.isArray(o.timeCards) && o.timeCards.length ? o.timeCards.slice(0, 3).map(c => ({
       time: String(c.time || '5 PHÚT').trim(), label: String(c.label || '').trim()
     })) : [{ time: '3 PHÚT', label: 'Biển & Chợ' }, { time: '1 PHÚT', label: 'Đường lớn' }],
@@ -2202,31 +2355,31 @@ function renderSceneEditorList() {
     if (sc.layout === 'wireframe_hook') {
       extraHtml = `<div class="scene-item-grid">
         <input type="text" data-field="statMain" data-idx="${idx}" placeholder="Số lớn (vd: 6XX TRIỆU)" value="${escapeAttr(sc.statMain)}" />
-        <input type="text" data-field="stamp" data-idx="${idx}" placeholder="Dấu đỏ (vd: SỔ ĐỎ SẴN)" value="${escapeAttr(sc.stamp)}" />
+        <input type="text" data-field="stamp" data-idx="${idx}" placeholder="Dấu đỏ (vd: FULL THỔ CƯ)" value="${escapeAttr(sc.stamp)}" />
       </div>
-      <input type="text" data-field="statSub" data-idx="${idx}" placeholder="Từ khóa phụ (vd: 159 m² • FULL THỔ CƯ)" value="${escapeAttr(sc.statSub)}" />`;
+      <input type="text" data-field="statSub" data-idx="${idx}" placeholder="Từ khóa phụ" value="${escapeAttr(sc.statSub)}" />`;
     } else if (sc.layout === 'plot_extrude') {
       extraHtml = `<div class="scene-item-grid">
         <input type="text" data-field="areaText" data-idx="${idx}" placeholder="Diện tích (vd: 159 m²)" value="${escapeAttr(sc.areaText)}" />
         <input type="text" data-field="areaSub" data-idx="${idx}" placeholder="Từ khóa (vd: FULL THỔ CƯ)" value="${escapeAttr(sc.areaSub)}" />
       </div>
-      <input type="text" data-field="roadText" data-idx="${idx}" placeholder="Mặt đường (vd: ĐƯỜNG BÊ TÔNG Ô TÔ)" value="${escapeAttr(sc.roadText)}" />`;
+      <input type="text" data-field="roadText" data-idx="${idx}" placeholder="Mặt đường (vd: ĐƯỜNG Ô TÔ TỚI ĐẤT)" value="${escapeAttr(sc.roadText)}" />`;
     } else if (sc.layout === 'route_trace') {
       extraHtml = `<div class="scene-item-grid">
         <input type="text" data-field="pinLabel" data-idx="${idx}" placeholder="Nhãn điểm đi (vd: LÔ ĐẤT)" value="${escapeAttr(sc.pinLabel)}" />
         <input type="text" data-field="routeEndLabel" data-idx="${idx}" placeholder="Nhãn điểm đến (vd: BIỂN HÒN YẾN)" value="${escapeAttr(sc.routeEndLabel)}" />
       </div>
-      <textarea rows="2" data-field="timeCardsText" data-idx="${idx}" placeholder="Thẻ góc (mỗi dòng: Số | Từ khóa, vd: 1,2 KM | Biển Hòn Yến)">${escapeAttr((sc.timeCards || []).map(c => `${c.time} | ${c.label}`).join('\n'))}</textarea>`;
+      <textarea rows="2" data-field="timeCardsText" data-idx="${idx}" placeholder="Thẻ góc (Số | Từ khóa)">${escapeAttr((sc.timeCards || []).map(c => `${c.time} | ${c.label}`).join('\n'))}</textarea>`;
     } else if (sc.layout === 'radius_zone') {
       extraHtml = `<div class="scene-item-grid">
         <input type="text" data-field="radiusLabel" data-idx="${idx}" placeholder="Nhãn bán kính (vd: BÁN KÍNH 1,2 KM)" value="${escapeAttr(sc.radiusLabel)}" />
-        <input type="number" step="0.02" min="0.14" max="0.44" data-field="radiusRatio" data-idx="${idx}" title="Độ rộng vòng tròn (0.15 - 0.42)" value="${Number(sc.radiusRatio || 0.30).toFixed(2)}" />
+        <input type="number" step="0.02" min="0.14" max="0.44" data-field="radiusRatio" data-idx="${idx}" title="Độ rộng vòng tròn" value="${Number(sc.radiusRatio || 0.29).toFixed(2)}" />
       </div>
-      <textarea rows="2" data-field="timeCardsText" data-idx="${idx}" placeholder="Thẻ góc (mỗi dòng: Số | Từ khóa)">${escapeAttr((sc.timeCards || []).map(c => `${c.time} | ${c.label}`).join('\n'))}</textarea>`;
+      <textarea rows="2" data-field="timeCardsText" data-idx="${idx}" placeholder="Thẻ góc (Số | Từ khóa)">${escapeAttr((sc.timeCards || []).map(c => `${c.time} | ${c.label}`).join('\n'))}</textarea>`;
     } else if (sc.layout === 'price_hook') {
       extraHtml = `<div class="scene-item-grid">
-        <input type="text" data-field="priceMain" data-idx="${idx}" placeholder="Giá lớn (vd: 6XX TRIỆU)" value="${escapeAttr(sc.priceMain)}" />
-        <input type="text" data-field="stamp" data-idx="${idx}" placeholder="Dấu đỏ (vd: FULL THỔ CƯ)" value="${escapeAttr(sc.stamp)}" />
+        <input type="text" data-field="priceMain" data-idx="${idx}" placeholder="Giá lớn" value="${escapeAttr(sc.priceMain)}" />
+        <input type="text" data-field="stamp" data-idx="${idx}" placeholder="Dấu đỏ" value="${escapeAttr(sc.stamp)}" />
       </div>
       <input type="text" data-field="hookBadgesText" data-idx="${idx}" placeholder="3 thông số cách nhau dấu ;" value="${escapeAttr((sc.hookBadges || []).join('; '))}" />`;
     } else if (sc.layout === 'land_doc_reveal') {
@@ -2240,8 +2393,8 @@ function renderSceneEditorList() {
       <input type="text" data-field="captionText" data-idx="${idx}" placeholder="Ghi chú ngắn dưới ảnh" value="${escapeAttr(sc.captionText)}" />`;
     } else {
       extraHtml = `<div class="scene-item-grid">
-        <input type="text" data-field="priceMain" data-idx="${idx}" placeholder="Giá lớn (vd: 6XX TRIỆU)" value="${escapeAttr(sc.priceMain)}" />
-        <input type="text" data-field="stamp" data-idx="${idx}" placeholder="Dấu đỏ (vd: MÃ DL-1265)" value="${escapeAttr(sc.stamp)}" />
+        <input type="text" data-field="priceMain" data-idx="${idx}" placeholder="Giá lớn" value="${escapeAttr(sc.priceMain)}" />
+        <input type="text" data-field="stamp" data-idx="${idx}" placeholder="Dấu đỏ" value="${escapeAttr(sc.stamp)}" />
       </div>
       <input type="text" data-field="priceSub" data-idx="${idx}" placeholder="Khu vực / ghi chú ngắn" value="${escapeAttr(sc.priceSub)}" />`;
     }
@@ -2281,7 +2434,7 @@ function renderSceneEditorList() {
       const t = e.currentTarget, i = Number(t.dataset.idx), f = t.dataset.field;
       if (!state.scenes[i]) return;
       if (f === 'duration') { state.scenes[i].duration = Math.max(1.2, parseFloat(t.value) || 5.0); recalcTimeline(); }
-      else if (f === 'radiusRatio') { state.scenes[i].radiusRatio = Math.max(0.14, Math.min(0.44, parseFloat(t.value) || 0.30)); }
+      else if (f === 'radiusRatio') { state.scenes[i].radiusRatio = Math.max(0.14, Math.min(0.44, parseFloat(t.value) || 0.29)); }
       else if (f === 'hookBadgesText') { state.scenes[i].hookBadges = t.value.split(/[;|]/).map(s => s.trim()).filter(Boolean).slice(0, 3); }
       else if (f === 'timeCardsText') {
         state.scenes[i].timeCards = t.value.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 3).map(l => {
@@ -2359,7 +2512,7 @@ function selectSceneForEdit(idx, rerenderList = false) {
 function loadPreset(key) {
   const p = PRESETS[key] || PRESETS.hon_yen_159m2;
   state.seriesTag = p.series; state.ctaLabel = p.ctaLabel; state.nextTopic = p.nextTopic;
-  state.theme = p.theme || 'amber_orange';
+  state.theme = p.theme || 'emerald_gold';
   const sInp = document.getElementById('seriesTagInput');
   const cInp = document.getElementById('ctaLabelInput');
   const nInp = document.getElementById('nextTopicInput');
@@ -2420,9 +2573,7 @@ function startPlayback(customAudioDest, fromStart = false, singleSceneIdx = -1) 
   let startAt = 0;
   if (singleSceneIdx >= 0 && state.scenes[singleSceneIdx]) {
     startAt = state.scenes[singleSceneIdx].startTime;
-    state.currentTime = startAt;
-    state.activeSceneIdx = singleSceneIdx;
-    state.sceneProgress = 0;
+    state.currentTime = startAt; state.activeSceneIdx = singleSceneIdx; state.sceneProgress = 0;
     state.lastTriggeredScene = -1; state.lastPopStep = -1; state.lastDrawTickIdx = -1; state.stampPlayed = false;
   } else {
     const restart = Boolean(fromStart || customAudioDest || state.currentTime <= 0.05 || state.currentTime >= state.totalDuration - 0.15);
@@ -2550,7 +2701,7 @@ async function exportVideo1080p() {
       if (txt) txt.textContent = 'Đang đóng gói MP4 chuẩn Fast-Start...';
       const rawBlob = new Blob(chunks, { type: mimeType || (ext === 'mp4' ? 'video/mp4' : 'video/webm') });
       const { blob: fixedBlob, info } = await patchExportedVideoBlob(rawBlob, rawBlob.type, state.totalDuration);
-      const filename = `${slugify(state.seriesTag)}_map_v1.2.${ext}`;
+      const filename = `${slugify(state.seriesTag)}_map_v1.3.${ext}`;
       const url = URL.createObjectURL(fixedBlob);
       const a = document.createElement('a'); a.href = url; a.download = filename;
       document.body.appendChild(a); a.click(); a.remove();
@@ -2593,7 +2744,7 @@ function copyText(text) {
 }
 
 /* ==========================================================================
-   BULLETPROOF BOOT (TABS FIRST + TRY/CATCH ISOLATED)
+   BULLETPROOF BOOT
    ========================================================================== */
 function safeOn(id, ev, fn) {
   const el = document.getElementById(id);
@@ -2610,7 +2761,6 @@ function switchTab(tabId) {
 function bootApp() {
   initDomRefs();
 
-  // 1. Bulletproof Tab Navigation — always works even if anything else fails
   const tabNav = document.getElementById('tabNav');
   if (tabNav) {
     tabNav.addEventListener('click', e => {
@@ -2642,6 +2792,7 @@ function bootApp() {
     safeOn('btnTestSfx2', 'click', playAllDemoSfx);
 
     safeOn('chkDarkMap', 'change', e => { state.darkMap = e.target.checked; });
+    safeOn('chkFlycamHud', 'change', e => { state.flycamHud = e.target.checked; });
     safeOn('chkSfxEnabled', 'change', e => { state.sfxEnabled = e.target.checked; updateReadinessChecklist(); });
     safeOn('sfxVolumeRange', 'input', e => {
       const pct = parseInt(e.target.value, 10) || 0;
@@ -2679,9 +2830,9 @@ function bootApp() {
     });
 
     safeOn('btnCopyPrompt', 'click', async () => {
-      const p = `Viết kịch bản Reels chuyên BÁN ĐẤT (25–35 giây, 5 cảnh) theo mảng JSON. CHỮ TRÊN HÌNH CỰC ÍT (chỉ số liệu + 1–3 từ khóa ngắn, lời đọc chi tiết để trong trường "voice"). Dùng các layout: wireframe_hook (viền đất nền tối), plot_extrude (khối đất nổi 2.5D), route_trace (vẽ đường thật + thẻ phút gọn), radius_zone (vòng bán kính), land_doc_reveal (ảnh sổ đỏ/quy hoạch), price_cta (chốt giá). Thông tin lô đất: [ĐIỀN THÔNG TIN]`;
+      const p = `Viết kịch bản Reels chuyên BÁN ĐẤT (25–35 giây, 5 cảnh) theo mảng JSON. CHỮ TRÊN HÌNH CỰC ÍT (chỉ số liệu + 1–3 từ khóa ngắn, lời đọc chi tiết để trong "voice"). Dùng các layout: wireframe_hook, plot_extrude (camera: orbit_arc hoặc orbit_180), route_trace (camera: auto), radius_zone (camera: speed_zoom_out), land_doc_reveal, price_cta. Thông tin lô đất: [ĐIỀN THÔNG TIN]`;
       const ok = await copyText(p);
-      showToast(ok ? 'Đã copy Prompt kịch bản BÁN ĐẤT chữ tinh gọn!' : 'Không tự copy được.');
+      showToast(ok ? 'Đã copy Prompt kịch bản BÁN ĐẤT v1.3!' : 'Không tự copy được.');
     });
 
     const scrub = document.getElementById('timelineScrub');
@@ -2726,7 +2877,7 @@ function bootApp() {
 
     loadPreset('hon_yen_159m2');
     const eng = document.getElementById('engineStatus');
-    if (eng) { eng.className = 'pill pill-ok'; eng.textContent = 'v1.2 Bán Đất • Sẵn sàng'; }
+    if (eng) { eng.className = 'pill pill-ok'; eng.textContent = 'v1.3 Orbit • Sẵn sàng'; }
     state.rafId = requestAnimationFrame(animationLoop);
   } catch (err) {
     const eng = document.getElementById('engineStatus');
