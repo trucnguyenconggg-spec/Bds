@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v1.3 — FLYCAM ORBIT 180°, SPEED-RAMP, ZOOM-PUNCH & LIVE HUD
+   BĐS MAP STUDIO v1.4 — FLYCAM ORBIT 180°, SPEED-RAMP, ZOOM-PUNCH & LIVE HUD
    - True Orbital Camera around land plot:
        * orbit_arc: Orbital elliptical sweep + 40deg rotation (crisp for Google Maps)
        * orbit_180: Dramatic 180deg spin around plot centroid + upright counter-rotated badges!
@@ -95,7 +95,7 @@ const LAYOUT_LABELS = {
 
 const CAMERA_MODES = {
   auto: 'Cam: Tự động Speed-Ramp',
-  orbit_arc: 'Cam: Lia vòng cung + Xoay 40°',
+  orbit_arc: 'Cam: Lia vòng cung cân bằng (Gimbal)',
   orbit_180: 'Cam: Xoay 180° quanh đất',
   speed_zoom_in: 'Cam: Lao mạnh vào đất',
   speed_zoom_out: 'Cam: Rút mạnh toàn cảnh',
@@ -328,6 +328,9 @@ const state = {
   lastTriggeredScene: -1,
   lastPopStep: -1,
   lastDrawTickIdx: -1,
+  lastRouteWpIdx: -1,
+  shimmerPlayed: false,
+  secondRadarPlayed: false,
   stampPlayed: false,
   isScrubbing: false
 };
@@ -352,6 +355,7 @@ function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
 function easeOutExpo(t) { return t >= 1 ? 1 : 1 - Math.pow(2, -9 * t); }
 function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+function easeInOutSine(t) { return -(Math.cos(Math.PI * clamp01(t)) - 1) / 2; }
 function easeOutBack(t) { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
 // Speed-ramp curve: 78% of motion happens punchily in first 35% of scene, then glides smoothly!
 function speedRamp(t) {
@@ -518,15 +522,17 @@ function minCoverScaleForRotation(rot) {
   return Math.max(c + (H / W) * s, c + (W / H) * s);
 }
 
+// Gimbal-stabilized camera: smooth continuous curves with pre-allocated rotation margin (zero wobble/jerk!)
 function computeCameraTransform(sc, p) {
-  if (!state.isPlaying) return { scale: 1.0, fx: 540, fy: 960, panX: 0, panY: 0, rot: 0 };
+  if (!state.isPlaying) return { scale: 1.0, fx: 540, fy: 960, panX: 0, panY: 0, rot: 0, maxRot: 0 };
   const W = 1080, H = 1920;
   const mode = sc.camera || 'auto';
   const cp = clamp01(p);
   const sr = speedRamp(cp);
+  const sine = easeInOutSine(cp);
   const smooth = easeInOutCubic(cp);
 
-  if (mode === 'static') return { scale: 1.0, fx: W * 0.5, fy: H * 0.5, panX: 0, panY: 0, rot: 0 };
+  if (mode === 'static') return { scale: 1.0, fx: W * 0.5, fy: H * 0.5, panX: 0, panY: 0, rot: 0, maxRot: 0 };
 
   const getFocus = () => {
     if ((sc.layout === 'plot_extrude' || sc.layout === 'wireframe_hook') && Array.isArray(sc.polygon) && sc.polygon.length >= 3) {
@@ -554,69 +560,64 @@ function computeCameraTransform(sc, p) {
   const f = getFocus();
 
   if (mode === 'orbit_180') {
-    // Full dramatic 180-degree orbit around plot centroid!
-    const rot = easeInOutCubic(cp) * Math.PI; // 0 -> 180 deg
-    const coverS = minCoverScaleForRotation(rot);
-    // Smooth zoom bell curve peaking at 90 deg so corners stay 100% covered
-    const scale = Math.max(1.28, coverS * 1.03);
-    const orbitPanX = Math.sin(rot) * 45;
-    const orbitPanY = (1 - Math.cos(rot)) * 18;
-    return { scale, fx: f.fx, fy: f.fy, panX: orbitPanX, panY: orbitPanY, rot };
+    // Silky-smooth 180-degree gimbal spin with bell-curve scale (always > coverScale, zero kink!)
+    const rot = sine * Math.PI;
+    const scale = 1.46 + Math.sin(rot) * 0.68; // 1.46 -> 2.14 at 90deg -> 1.46 at 180deg
+    return { scale, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot, maxRot: Math.PI / 2 };
   }
 
   if (mode === 'orbit_arc') {
-    // Cinematic flycam orbit arc: swings -20deg -> +20deg while gliding in an elliptical arc around the plot!
-    const angle = (smooth - 0.5) * (40 * Math.PI / 180);
-    const baseScale = 1.18 + sr * 0.34; // punches in 1.18 -> 1.52x
-    const coverS = minCoverScaleForRotation(angle);
-    const scale = Math.max(baseScale, coverS * 1.02);
-    const orbitPanX = Math.sin((cp - 0.5) * Math.PI) * 75;
-    const orbitPanY = Math.cos((cp - 0.5) * Math.PI) * -32;
-    return { scale, fx: f.fx, fy: f.fy, panX: orbitPanX, panY: orbitPanY, rot: angle };
+    // Balanced gimbal sweep: -14deg -> +14deg with constant monotonic zoom (1.44 -> 1.56), zero shake!
+    const maxAngle = 14 * Math.PI / 180;
+    const angle = (sine - 0.5) * 2 * maxAngle;
+    const scale = 1.44 + sine * 0.12;
+    const orbitPanX = (sine - 0.5) * 44;
+    return { scale, fx: f.fx, fy: f.fy, panX: orbitPanX, panY: 0, rot: angle, maxRot: maxAngle };
   }
 
   if (mode === 'speed_zoom_in') {
-    return { scale: 1.0 + sr * 0.54, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0 };
+    return { scale: 1.0 + sr * 0.50, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0, maxRot: 0 };
   }
   if (mode === 'speed_zoom_out') {
-    return { scale: 1.56 - sr * 0.56, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0 };
+    return { scale: 1.52 - sr * 0.52, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0, maxRot: 0 };
   }
   if (mode === 'pan_lr') {
-    return { scale: 1.24, fx: W * 0.5, fy: H * 0.5, panX: (smooth - 0.5) * -170, panY: 0, rot: 0 };
+    return { scale: 1.24, fx: W * 0.5, fy: H * 0.5, panX: (sine - 0.5) * -160, panY: 0, rot: 0, maxRot: 0 };
   }
 
-  // 'auto' — tailored Speed-Ramp & tracking per layout!
+  // 'auto' — stabilized gimbal motion per layout
   if (sc.layout === 'plot_extrude') {
-    const angle = (smooth - 0.5) * (28 * Math.PI / 180);
-    const scale = Math.max(1.06 + sr * 0.44, minCoverScaleForRotation(angle) * 1.02);
-    return { scale, fx: f.fx, fy: f.fy, panX: Math.sin((cp - 0.5) * Math.PI) * 50, panY: 0, rot: angle };
+    const maxAngle = 11 * Math.PI / 180;
+    const angle = (sine - 0.5) * 2 * maxAngle;
+    const scale = 1.38 + sine * 0.14;
+    return { scale, fx: f.fx, fy: f.fy, panX: (sine - 0.5) * 32, panY: 0, rot: angle, maxRot: maxAngle };
   }
   if (sc.layout === 'route_trace') {
-    // Zoom in tracking route tip (1.42x), then pull back in last 25% to reveal entire route (1.06x)
     const pullBack = clamp01((cp - 0.72) / 0.28);
-    const scale = 1.42 - easeOutCubic(pullBack) * 0.36;
-    return { scale, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: (smooth - 0.5) * 0.08 };
+    const scale = 1.38 - easeInOutSine(pullBack) * 0.32;
+    return { scale, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0, maxRot: 0 };
   }
   if (sc.layout === 'radius_zone') {
-    return { scale: 1.54 - sr * 0.54, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: (0.5 - smooth) * 0.08 };
+    return { scale: 1.50 - sr * 0.50, fx: f.fx, fy: f.fy, panX: 0, panY: 0, rot: 0, maxRot: 0 };
   }
-  return { scale: 1.0 + sr * 0.18, fx: W * 0.5, fy: H * 0.5, panX: 0, panY: 0, rot: 0 };
+  return { scale: 1.0 + sr * 0.18, fx: W * 0.5, fy: H * 0.5, panX: 0, panY: 0, rot: 0, maxRot: 0 };
 }
 
 function applyCameraTransform(g, cam) {
   if (cam.scale === 1.0 && cam.panX === 0 && cam.panY === 0 && cam.rot === 0) return;
   const W = 1080, H = 1920;
   const s = cam.scale;
-  // Safe pan clamping relative to available margin
-  const coverMin = minCoverScaleForRotation(cam.rot);
-  const availScale = Math.max(0, s - coverMin);
-  const maxShiftX = (W * availScale) * 0.5 + 12;
-  const maxShiftY = (H * availScale) * 0.5 + 12;
+  // Use peak-rotation margin so clamp boundary stays smooth and never jerks during orbit!
+  const coverRef = cam.maxRot ? minCoverScaleForRotation(cam.maxRot) : minCoverScaleForRotation(cam.rot);
+  const availScale = Math.max(0, s - coverRef);
+  const maxShiftX = (W * availScale) * 0.48;
+  const maxShiftY = (H * availScale) * 0.48;
 
-  let tx = (W / 2 - cam.fx) * Math.min(0.65, s - 1) + (cam.panX || 0);
-  let ty = (H / 2 - cam.fy) * Math.min(0.65, s - 1) + (cam.panY || 0);
-  tx = Math.max(-maxShiftX, Math.min(maxShiftX, tx));
-  ty = Math.max(-maxShiftY, Math.min(maxShiftY, ty));
+  // Soft-clamped focus shift using tanh so it glides smoothly instead of hitting a hard wall
+  const rawTx = (W / 2 - cam.fx) * Math.min(0.45, Math.max(0, s - 1)) + (cam.panX || 0);
+  const rawTy = (H / 2 - cam.fy) * Math.min(0.45, Math.max(0, s - 1)) + (cam.panY || 0);
+  const tx = maxShiftX > 1 ? maxShiftX * Math.tanh(rawTx / maxShiftX) : 0;
+  const ty = maxShiftY > 1 ? maxShiftY * Math.tanh(rawTy / maxShiftY) : 0;
 
   g.translate(W / 2 + tx, H / 2 + ty);
   if (cam.rot) g.rotate(cam.rot);
@@ -869,6 +870,7 @@ function drawWireframeHookUI(g, sc, th, p, contentTop, isGhost) {
 
   const subP = getSubProg(p, 0.24, 0.16, isGhost);
   if (sc.statSub && subP > 0.01) {
+    if (!isGhost && subP > 0.2 && state.isPlaying && state.lastPopStep < 0) { state.lastPopStep = 0; playSfx('pop'); }
     const se = easeOutBack(subP);
     g.save();
     g.translate(cx, yCenter + 114);
@@ -944,6 +946,7 @@ function drawPlotExtrudeGeo(g, sc, th, p, isGhost, camRot = 0) {
       g.closePath();
       g.fillStyle = th.topFill; g.fill();
       if (state.isPlaying) {
+        if (!isGhost && p > 0.34 && !state.shimmerPlayed) { state.shimmerPlayed = true; playSfx('shimmer'); }
         g.clip();
         const sweepX = ((p * 2.2) % 1.4 - 0.2) * W;
         const shine = g.createLinearGradient(sweepX - 110, 0, sweepX + 110, 240);
@@ -1069,6 +1072,8 @@ function drawRouteTraceGeo(g, sc, th, p, isGhost, camRot = 0) {
       segLens.push(len); totalLen += len;
     }
     const targetLen = totalLen * drawFrac;
+    const curWp = Math.floor((pxPts.length - 1) * drawFrac);
+    if (!isGhost && state.isPlaying && curWp > state.lastRouteWpIdx && curWp > 0 && curWp < pxPts.length - 1) { state.lastRouteWpIdx = curWp; playSfx('draw_tick'); }
     let tipX = pxPts[0].x, tipY = pxPts[0].y;
 
     const tracePolyline = () => {
@@ -1180,6 +1185,7 @@ function drawRadiusZoneGeo(g, sc, th, p, isGhost, camRot = 0) {
   g.setLineDash([]);
 
   // Radar sweep wave
+  if (!isGhost && state.isPlaying && p > 0.56 && !state.secondRadarPlayed) { state.secondRadarPlayed = true; playSfx('radar_ping'); }
   if (state.isPlaying && expand > 0.35) {
     const waveR = ((p * 2.0) % 1.0) * curR;
     g.strokeStyle = th.radiusStroke; g.lineWidth = 3;
@@ -1377,7 +1383,7 @@ function drawPriceCta(g, sc, th, p, contentTop, isGhost) {
   const ctaHdr = (state.ctaLabel || '').trim().toUpperCase();
   const ctaBody = (state.nextTopic || '').trim();
   if (ctaProg > 0.01 && (ctaHdr || ctaBody)) {
-    if (!isGhost && state.isPlaying && state.lastPopStep < 2) { state.lastPopStep = 2; playSfx('chime'); }
+    if (!isGhost && state.isPlaying && state.lastPopStep < 2) { state.lastPopStep = 2; playSfx('chime'); setTimeout(() => { if (state.isPlaying) playSfx('shimmer'); }, 180); }
     const ce = easeOutBack(ctaProg);
     const boxW = SAFE.width - 36;
     const tFit = fitLinesToBox(g, ctaBody || ctaHdr, boxW - 56, 2, 33, 23, 900);
@@ -1448,10 +1454,25 @@ function renderCompositeFrame(nowTs, dt) {
     state.lastTriggeredScene = state.activeSceneIdx;
     state.lastPopStep = -1;
     state.lastDrawTickIdx = -1;
+    state.lastRouteWpIdx = -1;
+    state.shimmerPlayed = false;
+    state.secondRadarPlayed = false;
     state.stampPlayed = false;
-    if (state.activeSceneIdx === 0) playSfx('sub_hit');
-    else if (sc.layout === 'price_cta') playSfx('sub_hit');
-    else playSfx('whoosh');
+    if (state.activeSceneIdx === 0) {
+      playSfx('sub_hit');
+      setTimeout(() => { if (state.isPlaying) playSfx('riser'); }, 180);
+    } else if (sc.layout === 'price_cta' || sc.layout === 'price_hook') {
+      playSfx('whoosh');
+      setTimeout(() => { if (state.isPlaying) playSfx('sub_hit'); }, 120);
+    } else if (sc.layout === 'route_trace') {
+      playSfx('whoosh');
+      setTimeout(() => { if (state.isPlaying) playSfx('pin_drop'); }, 180);
+    } else if (sc.layout === 'plot_extrude') {
+      playSfx('whoosh');
+      setTimeout(() => { if (state.isPlaying) playSfx('whoosh_soft'); }, 220);
+    } else {
+      playSfx('whoosh');
+    }
   }
 
   const renderSingle = (targetSc, prog, alpha, isGhost, transScale = 1.0) => {
@@ -1510,16 +1531,6 @@ function renderCompositeFrame(nowTs, dt) {
     renderSingle(sc, state.sceneProgress, 1.0, false, 1.0);
   }
 
-  // Thin progress bar
-  if (state.isPlaying && state.totalDuration > 0) {
-    const frac = clamp01(state.currentTime / state.totalDuration);
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    drawRoundRect(ctx, SAFE.left, SAFE.top - 10, SAFE.width, 5, 3); ctx.fill();
-    ctx.fillStyle = th.accent;
-    drawRoundRect(ctx, SAFE.left, SAFE.top - 10, Math.max(8, SAFE.width * frac), 5, 3); ctx.fill();
-    ctx.restore();
-  }
 
   drawSafeZoneGuide(ctx);
 
@@ -1718,13 +1729,34 @@ function playSfx(type, forcePreview = false) {
         g.gain.setValueAtTime(0.09 * v, now + i * 0.055); g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.34);
         o.connect(g); connectAll(g); o.start(now + i * 0.055); o.stop(now + i * 0.055 + 0.36);
       });
+    } else if (type === 'riser') {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(140, now); o.frequency.exponentialRampToValueAtTime(420, now + 0.36);
+      g.gain.setValueAtTime(0.01 * v, now); g.gain.linearRampToValueAtTime(0.11 * v, now + 0.26); g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      o.connect(g); connectAll(g); o.start(now); o.stop(now + 0.40);
+    } else if (type === 'shimmer') {
+      [1046.5, 1318.5, 1567.98].forEach((fr, i) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(fr, now + i * 0.04);
+        g.gain.setValueAtTime(0.055 * v, now + i * 0.04); g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.28);
+        o.connect(g); connectAll(g); o.start(now + i * 0.04); o.stop(now + i * 0.04 + 0.30);
+      });
+    } else if (type === 'whoosh_soft') {
+      const sz = Math.max(1, Math.floor(ac.sampleRate * 0.36));
+      const buf = ac.createBuffer(1, sz, ac.sampleRate);
+      const d = buf.getChannelData(0); for (let i = 0; i < sz; i++) d[i] = Math.random() * 2 - 1;
+      const n = ac.createBufferSource(); n.buffer = buf;
+      const f = ac.createBiquadFilter(); f.type = 'lowpass';
+      f.frequency.setValueAtTime(320, now); f.frequency.exponentialRampToValueAtTime(760, now + 0.16); f.frequency.exponentialRampToValueAtTime(240, now + 0.36);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.006, now); g.gain.linearRampToValueAtTime(0.10 * v, now + 0.14); g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      n.connect(f); f.connect(g); connectAll(g); n.start(now);
     }
   } catch (e) {}
 }
 
 function playAllDemoSfx() {
   ensureAudioCtx();
-  ['sub_hit', 'whoosh', 'draw_tick', 'radar_ping', 'stamp_slam', 'pop', 'chime'].forEach((s, i) => {
+  ['sub_hit', 'riser', 'whoosh', 'whoosh_soft', 'draw_tick', 'radar_ping', 'stamp_slam', 'pop', 'shimmer', 'chime'].forEach((s, i) => {
     setTimeout(() => playSfx(s, true), i * 260);
   });
   showToast('Đang phát thử bộ SFX điện ảnh!');
@@ -2574,13 +2606,13 @@ function startPlayback(customAudioDest, fromStart = false, singleSceneIdx = -1) 
   if (singleSceneIdx >= 0 && state.scenes[singleSceneIdx]) {
     startAt = state.scenes[singleSceneIdx].startTime;
     state.currentTime = startAt; state.activeSceneIdx = singleSceneIdx; state.sceneProgress = 0;
-    state.lastTriggeredScene = -1; state.lastPopStep = -1; state.lastDrawTickIdx = -1; state.stampPlayed = false;
+    state.lastTriggeredScene = -1; state.lastPopStep = -1; state.lastDrawTickIdx = -1; state.lastRouteWpIdx = -1; state.shimmerPlayed = false; state.secondRadarPlayed = false; state.stampPlayed = false;
   } else {
     const restart = Boolean(fromStart || customAudioDest || state.currentTime <= 0.05 || state.currentTime >= state.totalDuration - 0.15);
     startAt = restart ? 0 : state.currentTime;
     if (restart) {
       state.currentTime = 0; state.activeSceneIdx = 0; state.sceneProgress = 0;
-      state.lastTriggeredScene = -1; state.lastPopStep = -1; state.lastDrawTickIdx = -1; state.stampPlayed = false;
+      state.lastTriggeredScene = -1; state.lastPopStep = -1; state.lastDrawTickIdx = -1; state.lastRouteWpIdx = -1; state.shimmerPlayed = false; state.secondRadarPlayed = false; state.stampPlayed = false;
     } else {
       seekToTime(startAt);
       state.lastTriggeredScene = state.activeSceneIdx; state.lastPopStep = 99; state.lastDrawTickIdx = 99;
@@ -2701,7 +2733,7 @@ async function exportVideo1080p() {
       if (txt) txt.textContent = 'Đang đóng gói MP4 chuẩn Fast-Start...';
       const rawBlob = new Blob(chunks, { type: mimeType || (ext === 'mp4' ? 'video/mp4' : 'video/webm') });
       const { blob: fixedBlob, info } = await patchExportedVideoBlob(rawBlob, rawBlob.type, state.totalDuration);
-      const filename = `${slugify(state.seriesTag)}_map_v1.3.${ext}`;
+      const filename = `${slugify(state.seriesTag)}_map_v1.4.${ext}`;
       const url = URL.createObjectURL(fixedBlob);
       const a = document.createElement('a'); a.href = url; a.download = filename;
       document.body.appendChild(a); a.click(); a.remove();
@@ -2832,7 +2864,7 @@ function bootApp() {
     safeOn('btnCopyPrompt', 'click', async () => {
       const p = `Viết kịch bản Reels chuyên BÁN ĐẤT (25–35 giây, 5 cảnh) theo mảng JSON. CHỮ TRÊN HÌNH CỰC ÍT (chỉ số liệu + 1–3 từ khóa ngắn, lời đọc chi tiết để trong "voice"). Dùng các layout: wireframe_hook, plot_extrude (camera: orbit_arc hoặc orbit_180), route_trace (camera: auto), radius_zone (camera: speed_zoom_out), land_doc_reveal, price_cta. Thông tin lô đất: [ĐIỀN THÔNG TIN]`;
       const ok = await copyText(p);
-      showToast(ok ? 'Đã copy Prompt kịch bản BÁN ĐẤT v1.3!' : 'Không tự copy được.');
+      showToast(ok ? 'Đã copy Prompt kịch bản BÁN ĐẤT v1.4!' : 'Không tự copy được.');
     });
 
     const scrub = document.getElementById('timelineScrub');
@@ -2877,7 +2909,7 @@ function bootApp() {
 
     loadPreset('hon_yen_159m2');
     const eng = document.getElementById('engineStatus');
-    if (eng) { eng.className = 'pill pill-ok'; eng.textContent = 'v1.3 Orbit • Sẵn sàng'; }
+    if (eng) { eng.className = 'pill pill-ok'; eng.textContent = 'v1.4 Orbit • Sẵn sàng'; }
     state.rafId = requestAnimationFrame(animationLoop);
   } catch (err) {
     const eng = document.getElementById('engineStatus');
