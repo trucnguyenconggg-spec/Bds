@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#080c14" />
-  <title>BĐS Map Studio v1.1 — Chuyên Bán Đất Vệ Tinh &amp; Bản Đồ Tiện Ích</title>
+  <meta name="theme-color" content="#070b12" />
+  <title>BĐS Map Studio v1.2 — Nền Vệ Tinh Tối, Khối Đất 2.5D &amp; Vẽ Đường Thật</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=1.1" />
+  <link rel="stylesheet" href="style.css?v=1.2" />
 </head>
 <body>
   <div class="app-shell">
@@ -16,13 +16,13 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <div>
-          <h1>BĐS MAP STUDIO <span>v1.1 • BÁN ĐẤT</span></h1>
-          <p>4 Kiểu Hook • Camera Zoom Đồng Bộ • 8 SFX Chuyên BĐS • Khoanh Lô Đất • Xuất MP4 24/30 FPS</p>
+          <h1>BĐS MAP STUDIO <span>v1.2 • BÁN ĐẤT</span></h1>
+          <p>Vệ Tinh Tối • Khối Đất Nổi 2.5D • Chấm Đường Thật • Vòng Bán Kính • 1080p 24 FPS</p>
         </div>
       </div>
       <div class="status-pills">
         <span id="engineStatus" class="pill pill-warn">Đang khởi tạo...</span>
-        <span id="audioStatusPill" class="pill pill-warn">Chưa nạp giọng đọc</span>
+        <span id="audioStatusPill" class="pill pill-warn">Chưa nạp giọng</span>
       </div>
     </header>
 
@@ -35,7 +35,7 @@
           <div id="touchModeBanner" class="touch-banner hidden">Chạm lên ảnh để chấm điểm</div>
         </div>
 
-        <!-- Context-aware Touch Tools -->
+        <!-- Context-aware Touch Tools + Undo / Reset Position -->
         <div id="interactiveBar" class="interactive-bar">
           <div id="touchToolsHost" class="touch-tools-row"></div>
         </div>
@@ -49,26 +49,30 @@
         </div>
 
         <div class="transport-bar">
-          <button id="btnPlayPause" class="btn btn-primary" type="button">▶ Phát thử</button>
+          <button id="btnPlayPause" class="btn btn-primary" type="button">▶ Phát hết</button>
+          <button id="btnReplayScene" class="btn btn-accent" type="button">🔁 Xem cảnh này</button>
           <button id="btnStop" class="btn btn-ghost" type="button">⏮ Về đầu</button>
-          <button id="btnTestSfx" class="btn btn-ghost" type="button">🔊 Thử SFX</button>
         </div>
 
         <div class="quick-options">
-          <div class="theme-group" role="group" aria-label="Màu khoanh đất & nhấn">
-            <button class="theme-btn active" data-theme="gold_purple" type="button">Vàng • Tím (Chuẩn)</button>
-            <button class="theme-btn" data-theme="gold_emerald" type="button">Vàng • Xanh Ngọc</button>
-            <button class="theme-btn" data-theme="cyan_blue" type="button">Xanh Biển • Trắng</button>
-            <button class="theme-btn" data-theme="red_gold" type="button">Đỏ • Vàng Kim</button>
+          <div class="theme-group" role="group" aria-label="Tông màu đồ họa bản đồ">
+            <button class="theme-btn active" data-theme="amber_orange" type="button">Cam • Vàng (Chuẩn)</button>
+            <button class="theme-btn" data-theme="emerald_gold" type="button">Ngọc • Vàng Biển</button>
+            <button class="theme-btn" data-theme="crimson_gold" type="button">Đỏ • Vàng (Nổi)</button>
+            <button class="theme-btn" data-theme="cyan_neon" type="button">Xanh Cyan • Trắng</button>
           </div>
           <div class="toggle-row">
             <label class="toggle-chip">
+              <input type="checkbox" id="chkDarkMap" checked />
+              <span>Nền vệ tinh tối (Moody)</span>
+            </label>
+            <label class="toggle-chip">
               <input type="checkbox" id="chkSafeZone" />
-              <span>Hiện khung an toàn (4 cạnh)</span>
+              <span>Khung an toàn</span>
             </label>
             <label class="toggle-chip">
               <input type="checkbox" id="chkSfxEnabled" checked />
-              <span>Bật SFX BĐS</span>
+              <span>SFX BĐS</span>
             </label>
           </div>
         </div>
@@ -76,47 +80,46 @@
 
       <!-- Right / Bottom 3-Tab Studio Controls -->
       <section class="control-panel">
-        <nav class="tab-nav" id="tabNav">
+        <nav class="tab-nav" id="tabNav" role="tablist">
           <button class="tab-btn active" data-tab="tab-script" type="button">1. Kịch bản &amp; Hook</button>
-          <button class="tab-btn" data-tab="tab-scenes" type="button">2. Cảnh &amp; Khoanh Đất</button>
-          <button class="tab-btn" data-tab="tab-export" type="button">3. Giọng, SFX &amp; Xuất</button>
+          <button class="tab-btn" data-tab="tab-scenes" type="button">2. Cảnh &amp; Chấm Đất</button>
+          <button class="tab-btn" data-tab="tab-export" type="button">3. Giọng &amp; Xuất MP4</button>
         </nav>
 
-        <!-- TAB 1: SCRIPT, LAND PRESETS & 4 HOOK STYLES -->
+        <!-- TAB 1: SCRIPT, PRESETS & HOOK STYLES -->
         <div id="tab-script" class="tab-pane active">
           <div class="card">
             <div class="card-head">
-              <h2>Mẫu kịch bản chuyên BÁN ĐẤT (chạy thử ngay)</h2>
+              <h2>Mẫu kịch bản bán đất (chữ tinh gọn — số liệu + từ khóa)</h2>
               <button id="btnCopyPrompt" class="btn btn-xs btn-accent" type="button">📋 Copy Prompt JSON</button>
             </div>
             <div class="preset-grid">
-              <button class="preset-btn" data-preset="dat_nen_mattien" type="button">🗺️ Mẫu 1: Đất nền mặt tiền — Khoanh đất Zoom + Tiện ích + Sổ đỏ (5 cảnh, ~31s)</button>
-              <button class="preset-btn" data-preset="dat_ngop_dautu" type="button">🔥 Mẫu 2: Đất đầu tư / Hàng ngộp — Hook Sốc Giá + Bản đồ + Chốt giá (5 cảnh, ~30s)</button>
-              <button class="preset-btn" data-preset="dat_vuon_thocu" type="button">🌿 Mẫu 3: Đất vườn thổ cư — Hook Câu Hỏi + Khoanh lô + Quy hoạch (5 cảnh, ~30s)</button>
+              <button class="preset-btn" data-preset="hon_yen_159m2" type="button">🏖️ Mẫu 1: Đất Hòn Yến 159m² — 6xx triệu (DL-1265 • 5 cảnh, ~29s)</button>
+              <button class="preset-btn" data-preset="dat_nen_dautu" type="button">🔥 Mẫu 2: Đất nền mặt tiền 348m² — Khối 2.5D + Vẽ đường thật (5 cảnh, ~30s)</button>
             </div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h2>4 Kiểu Hook mở đầu (đổi nhanh cho Cảnh #1)</h2>
-              <span id="activeHookBadge" class="mini-badge">Hook: Khoanh đất</span>
+              <h2>4 Kiểu Hook mở đầu (chữ ít, số lớn)</h2>
+              <span id="activeHookBadge" class="mini-badge">Hook: Viền phát sáng</span>
             </div>
             <div id="hookStyleGrid" class="hook-style-grid">
-              <button class="hook-style-btn active" data-hook="plot_highlight" type="button">
-                <b>1. Khoanh đất Zoom-in</b>
-                <span>Toàn cảnh → zoom thẳng vào tâm lô đất + viền vàng</span>
+              <button class="hook-style-btn active" data-hook="wireframe_hook" type="button">
+                <b>1. Viền đất phát sáng (Nền tối)</b>
+                <span>Tự vẽ viền ranh lô đất + số giá cực lớn</span>
+              </button>
+              <button class="hook-style-btn" data-hook="plot_extrude" type="button">
+                <b>2. Khối đất nổi 2.5D Zoom-in</b>
+                <span>Lô đất nổi khối cam/vàng + zoom thẳng vào tâm</span>
               </button>
               <button class="hook-style-btn" data-hook="price_hook" type="button">
-                <b>2. Sốc giá &amp; Dấu đỏ</b>
-                <span>Giá/m² cực lớn + đóng dấu HÀNG NGỘP / SỔ ĐỎ SẴN</span>
+                <b>3. Sốc giá &amp; Dấu đỏ</b>
+                <span>Đóng dấu FULL THỔ CƯ / CẮT LỖ + 3 số liệu</span>
               </button>
-              <button class="hook-style-btn" data-hook="question_hook" type="button">
-                <b>3. Câu hỏi so sánh</b>
-                <span>Đánh tâm lý người mua đất + 2 thẻ đối lập</span>
-              </button>
-              <button class="hook-style-btn" data-hook="map_hook" type="button">
-                <b>4. Thả ghim vị trí</b>
-                <span>Thả ghim đỏ + kéo tia tới địa danh nổi bật nhất</span>
+              <button class="hook-style-btn" data-hook="route_trace" type="button">
+                <b>4. Chạy tuyến đường thật</b>
+                <span>Vẽ tia đỏ bám dọc trục đường lớn ngay giây đầu</span>
               </button>
             </div>
           </div>
@@ -128,17 +131,17 @@
             </div>
             <div class="series-grid">
               <div>
-                <label class="field-lbl" for="seriesTagInput">Nhãn khu vực (trên cùng, bỏ trống nếu ẩn)</label>
-                <input type="text" id="seriesTagInput" value="ĐẤT MẶT TIỀN • SỔ SẴN" maxlength="32" />
+                <label class="field-lbl" for="seriesTagInput">Nhãn khu vực (trên cùng, để trống nếu ẩn)</label>
+                <input type="text" id="seriesTagInput" value="HÒN YẾN • PHÚ YÊN" maxlength="32" />
               </div>
               <div>
                 <label class="field-lbl" for="ctaLabelInput">Tiêu đề nút CTA cuối</label>
-                <input type="text" id="ctaLabelInput" value="LIÊN HỆ XEM ĐẤT:" maxlength="36" />
+                <input type="text" id="ctaLabelInput" value="ZALO THANH HỮU:" maxlength="36" />
               </div>
             </div>
             <div style="margin-top:8px;">
-              <label class="field-lbl" for="nextTopicInput">Nội dung CTA chính (Nhắn tin xem sổ đỏ / vị trí Ghim)</label>
-              <input type="text" id="nextTopicInput" value="Nhắn tin nhận sổ đỏ &amp; định vị thực tế" maxlength="68" />
+              <label class="field-lbl" for="nextTopicInput">Nội dung CTA chính (SĐT / Mã lô)</label>
+              <input type="text" id="nextTopicInput" value="0796.686.655 — Nhận sổ &amp; định vị (DL-1265)" maxlength="68" />
             </div>
           </div>
 
@@ -157,11 +160,11 @@
           </div>
         </div>
 
-        <!-- TAB 2: SCENES, PHOTO UPLOAD & CAMERA MOTION -->
+        <!-- TAB 2: SCENES, PHOTO UPLOAD & TOUCH MAPPING -->
         <div id="tab-scenes" class="tab-pane">
           <div class="card card-compact">
             <div class="card-head">
-              <h2>Cảnh, Nạp Ảnh Vệ Tinh &amp; Chuyển Động Camera</h2>
+              <h2>Cảnh, Nạp Ảnh Vệ Tinh &amp; Chấm Vị Trí</h2>
               <div class="head-actions">
                 <button id="btnReuseBg1" class="btn btn-xs btn-accent" type="button">📋 Dùng ảnh Cảnh 1 cho tất cả</button>
                 <button id="btnAddScene" class="btn btn-xs btn-primary" type="button">+ Thêm cảnh</button>
@@ -169,15 +172,15 @@
               </div>
             </div>
             <p class="hint">
-              1) Bấm <b>📷 Nạp ảnh/clip nền</b> để đưa ảnh chụp vệ tinh Google Maps / ảnh đất thực tế.<br/>
-              2) Bấm <b>👁 Chọn sửa</b> để hiện cảnh lên khung 9:16 rồi chạm tay <b>khoanh góc đất, đo đường, cắm ghim</b>.<br/>
-              3) Chọn kiểu <b>Camera</b> từng cảnh (<i>Tự động zoom vào đất / Lùi toàn cảnh / Lia ngang</i>).
+              1) Bấm <b>📷 Ảnh nền</b> để nạp ảnh chụp vệ tinh Google Maps (hoặc flycam).<br/>
+              2) Bấm <b>👁 Chọn sửa</b> để hiện cảnh lên khung 9:16, chạm nút chấm điểm ngay dưới khung.<br/>
+              3) Chấm nhầm? Bấm <b>↩ Lùi 1 điểm</b> hoặc <b>🔄 Chấm lại vị trí</b> rồi bấm <b>🔁 Xem cảnh này</b> để kiểm tra ngay.
             </p>
             <div id="sceneList" class="scene-list"></div>
           </div>
         </div>
 
-        <!-- TAB 3: VOICE, SFX & FAST-START MP4 EXPORT -->
+        <!-- TAB 3: AUDIO, SFX & EXPORT -->
         <div id="tab-export" class="tab-pane">
           <div class="card">
             <div class="card-head">
@@ -201,26 +204,26 @@
                   <option value="1.15">1.15x</option>
                 </select>
               </label>
-              <button id="btnResyncSilence" class="btn btn-xs btn-ghost" type="button">🎯 Khớp theo khoảng lặng</button>
+              <button id="btnResyncSilence" class="btn btn-xs btn-ghost" type="button">🎯 Khớp khoảng lặng</button>
             </div>
             <div id="audioStatusBox" class="status-box">Chưa nạp giọng — đang dùng nhịp tự tính theo số từ lời thoại + SFX.</div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h2>2. Bộ Âm Thanh SFX Chuyên BĐS (Tự đóng gói vào MP4)</h2>
-              <button id="btnTestSfx2" class="btn btn-xs btn-accent" type="button">🔊 Nghe thử 8 SFX</button>
+              <h2>2. SFX Điện Ảnh (Trầm, Gọn, Tự Trộn Vào MP4)</h2>
+              <button id="btnTestSfx2" class="btn btn-xs btn-accent" type="button">🔊 Nghe thử SFX</button>
             </div>
             <div class="sfx-control-row">
-              <label class="field-lbl" for="sfxVolumeRange" style="margin:0;">Âm lượng SFX: <b id="sfxVolLabel">100%</b></label>
-              <input type="range" id="sfxVolumeRange" min="0" max="150" value="100" />
+              <label class="field-lbl" for="sfxVolumeRange" style="margin:0;">Âm lượng SFX: <b id="sfxVolLabel">90%</b></label>
+              <input type="range" id="sfxVolumeRange" min="0" max="150" value="90" />
             </div>
-            <p class="hint" style="margin:6px 0 0;">Tự động chèn: <b>Bass Boom</b> mở Hook • <b>Tick vạch nét</b> khi khoanh lô đất • <b>Pin Drop</b> thả ghim bản đồ • <b>Đóng dấu</b> sổ đỏ • <b>Whoosh</b> lia camera • <b>Chime</b> chốt giá.</p>
+            <p class="hint" style="margin:6px 0 0;">Đã làm trầm và mượt hơn (không gắt kiểu game): <b>Deep Boom</b> mở Hook • <b>Air Whoosh</b> lia camera • <b>Soft Click</b> vẽ ranh đất • <b>Radar Ping</b> bán kính • <b>Thud</b> đóng dấu.</p>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h2>3. Kiểm tra điều kiện &amp; Xuất MP4 1080×1920</h2>
+              <h2>3. Kiểm tra &amp; Xuất MP4 1080×1920 (24 FPS Chuẩn)</h2>
             </div>
             <div id="readinessBox" class="readiness-box">Đang kiểm tra trạng thái...</div>
 
@@ -228,8 +231,8 @@
               <label class="channel-box" for="exportFps">
                 <span>FPS xuất:</span>
                 <select id="exportFps" class="select-input">
-                  <option value="24" selected>24 FPS (Nhẹ, ổn định)</option>
-                  <option value="30">30 FPS (Mượt chuẩn)</option>
+                  <option value="24" selected>24 FPS (Chuẩn nhẹ máy)</option>
+                  <option value="30">30 FPS (Mượt hơn)</option>
                 </select>
               </label>
               <label class="toggle-chip">
@@ -239,10 +242,10 @@
             </div>
             <div id="optionalWatermarkRow" class="channel-box hidden" style="margin-bottom:10px;">
               <label for="channelName">Tên kênh / SĐT:</label>
-              <input type="text" id="channelName" value="" placeholder="@DatNenThucTe" />
+              <input type="text" id="channelName" value="" placeholder="@DatBienPhuYen" />
             </div>
 
-            <button id="btnExportVideo" class="btn btn-export" type="button">🎬 Kết Xuất MP4 Chuẩn Reels / TikTok (.MP4)</button>
+            <button id="btnExportVideo" class="btn btn-export" type="button">🎬 Kết Xuất MP4 1080×1920 (.MP4)</button>
             <div id="exportProgressWrap" class="progress-wrap hidden">
               <div class="progress-bar"><div id="exportProgressFill" class="progress-fill"></div></div>
               <span id="exportProgressText">Đang kết xuất... 0%</span>
@@ -255,6 +258,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="app.js?v=1.1"></script>
+  <script src="app.js?v=1.2"></script>
 </body>
 </html>
