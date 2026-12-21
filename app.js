@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v3.3 — Multi-Scenario Real Estate Video Studio
+   BĐS MAP STUDIO v3.4 — Multi-Scenario Real Estate Video Studio
    - Per-Layer Real Photo PiP Pop-up (e.g. Chợ, Trường, Bãi biển -> shows card if uploaded, skips cleanly if none!)
    - Multi-Layer Spotlight Groups (group A/B/C -> 2-3 major roads/POIs light up simultaneously & camera auto-frames bbox!)
    - Adjustable Radar Radius Slider (8% - 48% realtime preview + JSON "radius" support)
@@ -126,9 +126,16 @@ const state = {
   mapImage: null,
   mapImageName: '',
   spotlightDim: 0.48,
+  mapTiltDeg: 22,
   mapContrast: 1.10,
   spotlightEnabled: true,
   hudEnabled: true,
+  focusCalloutOnly: false,
+
+  // Brand Watermark
+  wmEnabled: false,
+  wmText: '',
+  wmPos: 'top-left',
 
   // Hook settings (4 layouts)
   hookEnabled: true,
@@ -175,6 +182,7 @@ const state = {
   draftPoints: [],
   draggingBadgeId: null,
   draggingPoiId: null,
+  draggingCalloutId: null,
   dragStartX: 0,
   dragStartY: 0,
   dragMoved: false,
@@ -183,6 +191,8 @@ const state = {
   selectedLayerId: null,
   selectedBadgeId: null,
   _screenCallouts: [],
+  _renderedCalloutBoxes: [],
+  _floatingPins: [],
   _stopAtTime: null,
 
   // Modal state
@@ -211,6 +221,68 @@ const state = {
 
 const canvas = document.getElementById('stageCanvas');
 const ctx = canvas.getContext('2d');
+
+// Offscreen flat ground canvas for true 3D perspective tilt compositing
+const groundCanvas = document.createElement('canvas');
+groundCanvas.width = W;
+groundCanvas.height = H;
+const gCtx = groundCanvas.getContext('2d');
+
+function getPerspectiveParams(tiltDeg) {
+  const t = clamp(Number(tiltDeg) || 0, 0, 42);
+  if (t < 0.5) return { enabled: false, tiltDeg: 0, topScale: 1, bottomScale: 1, topY: 0, bottomY: H };
+  const k = t / 40;
+  // Smooth trapezoid: narrower & slightly compressed at top horizon, wider at bottom foreground
+  const topScale = lerp(1.0, 0.58, k);
+  const bottomScale = lerp(1.0, 1.18, k);
+  const topY = lerp(0, H * 0.04, k);
+  const bottomY = H;
+  return { enabled: true, tiltDeg: t, topScale, bottomScale, topY, bottomY };
+}
+
+function projectGroundPoint(sx, sy, tiltDeg) {
+  const p = getPerspectiveParams(tiltDeg);
+  if (!p.enabled) return { x: sx, y: sy, scale: 1 };
+  const v = clamp(sy / H, 0, 1);
+  // Perspective foreshortening curve (stronger compression near horizon top)
+  const vp = Math.pow(v, 1.12);
+  const outY = lerp(p.topY, p.bottomY, vp);
+  const rowScale = lerp(p.topScale, p.bottomScale, v);
+  const outX = W / 2 + (sx - W / 2) * rowScale;
+  return { x: outX, y: outY, scale: rowScale };
+}
+
+function blitTiltedGround(tiltDeg) {
+  const p = getPerspectiveParams(tiltDeg);
+  if (!p.enabled) {
+    ctx.drawImage(groundCanvas, 0, 0);
+    return;
+  }
+  const strips = 180;
+  const srcStep = H / strips;
+  for (let i = 0; i < strips; i++) {
+    const sy0 = i * srcStep;
+    const sy1 = (i + 1) * srcStep;
+    const v0 = sy0 / H;
+    const v1 = sy1 / H;
+    const dy0 = lerp(p.topY, p.bottomY, Math.pow(v0, 1.12));
+    const dy1 = lerp(p.topY, p.bottomY, Math.pow(v1, 1.12));
+    const rowScale = lerp(p.topScale, p.bottomScale, (v0 + v1) * 0.5);
+    const dw = W * rowScale;
+    const dx = (W - dw) * 0.5;
+    const dh = Math.max(1.2, dy1 - dy0 + 0.9);
+    ctx.drawImage(groundCanvas, 0, sy0, W, srcStep + 0.6, dx, dy0, dw, dh);
+  }
+  // Atmospheric Horizon Fog at the top edge for genuine Flycam depth
+  const fogK = clamp(p.tiltDeg / 38, 0, 1);
+  const fogH = H * lerp(0.10, 0.28, fogK);
+  const fog = ctx.createLinearGradient(0, 0, 0, fogH);
+  fog.addColorStop(0, `rgba(10, 18, 34, ${0.88 * fogK})`);
+  fog.addColorStop(0.45, `rgba(14, 24, 44, ${0.42 * fogK})`);
+  fog.addColorStop(1, 'rgba(14, 24, 44, 0)');
+  ctx.fillStyle = fog;
+  ctx.fillRect(0, 0, W, fogH);
+}
 
 let idSeq = 1;
 const uid = () => 'id_' + (idSeq++);
@@ -270,7 +342,7 @@ function loadImageFile(file) {
    ========================================================================== */
 function buildAiPromptForScenario() {
   return `Hãy đóng vai chuyên gia kịch bản Reels/TikTok bất động sản đất nền thực chiến.
-Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.3:
+Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.4:
 
 {
   "hook": {
@@ -755,17 +827,18 @@ function getActiveUnitAtTime(t) {
 
 function computeCameraAtTime(t) {
   if (state.earthVideoEl && t < state.earthIntroDur) {
-    return { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0 };
+    return { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0, rot: 0, tilt: 0 };
   }
-  if (!state.isPlaying && !state.isExporting && (state.tool !== 'select' || state.draggingBadgeId || state.draggingPoiId)) {
-    return { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0 };
+  if (!state.isPlaying && !state.isExporting && (state.tool !== 'select' || state.draggingBadgeId || state.draggingPoiId || state.draggingCalloutId)) {
+    const editTilt = (state.tool === 'select' && !state.draggingPoiId) ? state.mapTiltDeg : 0;
+    return { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0, rot: 0, tilt: editTilt };
   }
 
   const units = getTimelineUnits();
   const finaleStart = getFinaleStartSec();
   if (!units.length) {
     const drift = 1.0 + 0.06 * clamp(t / Math.max(1, state.totalDuration), 0, 1);
-    return { cx: 0.5, cy: 0.5, zoom: drift, angle: 0 };
+    return { cx: 0.5, cy: 0.5, zoom: drift, angle: 0, rot: 0, tilt: state.mapTiltDeg };
   }
 
   // Pull back smoothly to 1.0x wide overview during overview_cta OR final 2s of none mode
@@ -773,7 +846,7 @@ function computeCameraAtTime(t) {
     ? finaleStart
     : (state.finaleMode === 'none' ? Math.max(2.0, state.totalDuration - 2.0) : 9999);
 
-  let prev = { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0 };
+  let prev = { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0, rot: 0, tilt: state.mapTiltDeg * 0.65 };
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     const nextStart = (i + 1 < units.length) ? units[i + 1].startTime : Math.min(pullBackStart, state.totalDuration);
@@ -801,24 +874,26 @@ function computeCameraAtTime(t) {
     const camMode = u.layers[0].camMode || 'zoom_in';
     let liveZoom = targetZoom;
     let driftX = 0, driftY = 0, rotDeg = 0;
+    const baseTilt = state.mapTiltDeg || 0;
+    let targetTilt = baseTilt;
 
     if (camMode === 'pan_slide') {
-      // Smooth horizontal Flycam slide across the point
       liveZoom = Math.max(1.18, targetZoom);
       driftX = lerp(-0.045, 0.045, easeInOutCubic(holdProg));
       rotDeg = lerp(-1.2, 1.2, holdProg);
+      targetTilt = clamp(baseTilt + 6, 0, 40);
     } else if (camMode === 'orbit_arc') {
-      // Subtle curved Orbit drift with slight cinema tilt
       liveZoom = Math.max(1.2, targetZoom + Math.sin(holdProg * Math.PI) * 0.08);
       driftX = Math.sin(holdProg * Math.PI) * 0.038;
       driftY = (Math.cos(holdProg * Math.PI) - 1) * 0.018;
-      rotDeg = lerp(-3.5, 3.5, easeInOutCubic(holdProg));
+      rotDeg = lerp(-4.5, 4.5, easeInOutCubic(holdProg));
+      targetTilt = clamp(baseTilt + 10, 0, 40);
     } else if (camMode === 'pull_back') {
-      // Dramatic reveal pulling back from close-up to wider map context
       liveZoom = Math.max(1.02, lerp(Math.min(1.65, targetZoom + 0.25), Math.max(1.02, targetZoom - 0.12), easeOutCubic(holdProg)));
+      targetTilt = lerp(clamp(baseTilt + 8, 0, 40), Math.max(0, baseTilt - 8), easeOutCubic(holdProg));
     } else {
-      // zoom_in (default smooth push-in)
       liveZoom = targetZoom + holdProg * 0.09;
+      targetTilt = clamp(baseTilt + holdProg * 5, 0, 40);
     }
 
     const rawCx = cx + driftX;
@@ -828,7 +903,8 @@ function computeCameraAtTime(t) {
       cy: clamp(rawCy, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
       zoom: liveZoom,
       angle: (cx - 0.5) * 24,
-      rot: rotDeg
+      rot: rotDeg,
+      tilt: targetTilt
     };
 
     if (t >= u.startTime && t < u.startTime + transDur) {
@@ -838,7 +914,8 @@ function computeCameraAtTime(t) {
         cy: lerp(prev.cy, target.cy, k),
         zoom: lerp(prev.zoom, target.zoom, k),
         angle: lerp(prev.angle, target.angle, k),
-        rot: lerp(prev.rot || 0, target.rot || 0, k)
+        rot: lerp(prev.rot || 0, target.rot || 0, k),
+        tilt: lerp(prev.tilt || 0, target.tilt || 0, k)
       };
     }
 
@@ -853,7 +930,9 @@ function computeCameraAtTime(t) {
       cx: lerp(prev.cx, 0.5, k),
       cy: lerp(prev.cy, 0.5, k),
       zoom: lerp(prev.zoom, 1.02, k),
-      angle: lerp(prev.angle, 0, k)
+      angle: lerp(prev.angle, 0, k),
+      rot: lerp(prev.rot || 0, 0, k),
+      tilt: lerp(prev.tilt || 0, Math.max(0, (state.mapTiltDeg || 0) * 0.6), k)
     };
   }
   return prev;
@@ -925,7 +1004,7 @@ function drawEmptyPlaceholder() {
   ctx.fillStyle = '#f59e0b';
   ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('BĐS MAP STUDIO v3.3', W / 2, H * 0.43);
+  ctx.fillText('BĐS MAP STUDIO v3.4', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 28px "Be Vietnam Pro", sans-serif';
@@ -934,12 +1013,12 @@ function drawEmptyPlaceholder() {
 }
 
 /* Multi-layer aware Spotlight Scrim */
-function renderSpotlightScrim(activeUnit, t) {
+function renderSpotlightScrim(activeUnit, t, c = ctx) {
   if (!state.spotlightEnabled) return;
   const dimStrength = activeUnit ? state.spotlightDim : 0.14;
   if (!activeUnit) {
-    ctx.fillStyle = `rgba(5, 9, 18, ${dimStrength})`;
-    ctx.fillRect(0, 0, W, H);
+    c.fillStyle = `rgba(5, 9, 18, ${dimStrength})`;
+    c.fillRect(0, 0, W, H);
     return;
   }
 
@@ -954,23 +1033,73 @@ function renderSpotlightScrim(activeUnit, t) {
   const innerR = Math.max(120, spanR) * openK;
   const outerR = Math.max(innerR + 280, 600);
 
-  const grad = ctx.createRadialGradient(cx, cy, Math.max(10, innerR * 0.42), cx, cy, outerR);
+  const grad = c.createRadialGradient(cx, cy, Math.max(10, innerR * 0.42), cx, cy, outerR);
   grad.addColorStop(0, 'rgba(5, 9, 18, 0.0)');
   grad.addColorStop(0.55, `rgba(5, 9, 18, ${dimStrength * 0.68})`);
   grad.addColorStop(1, `rgba(5, 9, 18, ${dimStrength * 1.18})`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+  c.fillStyle = grad;
+  c.fillRect(0, 0, W, H);
 
   const mainColor = activeUnit.layers[0].color || '#00e5ff';
-  const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(140, innerR * 1.35));
+  const halo = c.createRadialGradient(cx, cy, 10, cx, cy, Math.max(140, innerR * 1.35));
   halo.addColorStop(0, hexToRgba(mainColor, 0.22 * openK));
   halo.addColorStop(1, hexToRgba(mainColor, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
+  c.fillStyle = halo;
+  c.fillRect(0, 0, W, H);
+}
+
+
+function formatAnimatedDistanceText(text, prog) {
+  if (!text || prog >= 0.98) return text;
+  // Matches e.g. "300m", "1,2km", "1.5 km", "850 m"
+  return String(text).replace(/(\d+(?:[.,]\d+)?)\s*(km|m)/i, (full, numStr, unit) => {
+    const usesComma = numStr.includes(',');
+    const target = parseFloat(numStr.replace(',', '.'));
+    if (!Number.isFinite(target)) return full;
+    const cur = target * easeOutCubic(clamp(prog, 0, 1));
+    const isKm = unit.toLowerCase() === 'km';
+    let formatted = isKm ? cur.toFixed(1) : String(Math.round(cur));
+    if (usesComma) formatted = formatted.replace('.', ',');
+    return `${formatted}${unit}`;
+  });
+}
+
+function renderBrandWatermark() {
+  if (!state.wmEnabled || !state.wmText || !state.wmText.trim()) return;
+  const txt = state.wmText.trim();
+  ctx.save();
+  ctx.font = '800 22px "Be Vietnam Pro", sans-serif';
+  const tw = ctx.measureText(txt).width;
+  const bw = Math.min(W - 180, tw + 38);
+  const bh = 46;
+  const bx = 30;
+  const by = state.wmPos === 'bottom-left' ? H - 180 : 34;
+  drawRoundedRect(ctx, bx, by, bw, bh, 23);
+  ctx.fillStyle = 'rgba(8, 13, 25, 0.62)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Tiny glowing dot
+  ctx.beginPath();
+  ctx.arc(bx + 18, by + bh / 2, 5, 0, Math.PI * 2);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, bx + 32, by + bh / 2 + 1, bw - 44);
+  ctx.restore();
 }
 
 function queueScreenCallout(mapX, mapY, title, sub, accentColor, isActive = true, elapsed = 99, layerId = null) {
   state._screenCallouts.push({ mapX, mapY, title, sub, accentColor, isActive, elapsed, layerId });
+}
+
+function queueFloatingPin(mapX, mapY, icon, color, isActive, elapsed, t, layerId) {
+  state._floatingPins.push({ mapX, mapY, icon, color, isActive, elapsed, t, layerId });
 }
 
 function mapToScreen(mx, my, cam) {
@@ -983,71 +1112,195 @@ function mapToScreen(mx, my, cam) {
     const ry = dx * sin + dy * cos;
     dx = rx; dy = ry;
   }
-  return { x: W / 2 + dx, y: H / 2 + dy };
+  const flatX = W / 2 + dx;
+  const flatY = H / 2 + dy;
+  return projectGroundPoint(flatX, flatY, cam.tilt || 0);
 }
 
-function renderScreenCallouts(cam) {
-  if (!state._screenCallouts || !state._screenCallouts.length) return;
-  state._screenCallouts.forEach(item => {
-    const scr = mapToScreen(item.mapX, item.mapY, cam);
-    // Keep leader anchor slightly clamped if point is right on screen edge
-    const ax = clamp(scr.x, EDGE_PAD + 14, W - EDGE_PAD - 14);
-    const ay = clamp(scr.y, EDGE_PAD + 60, H - EDGE_PAD - 40);
-    drawCalloutCard(ax, ay, item.title, item.sub, item.accentColor, item.isActive, item.elapsed);
+function renderFloatingPins(cam) {
+  if (!state._floatingPins || !state._floatingPins.length) return;
+  const hasFocusEdit = !state.isPlaying && !state.isExporting && (state.selectedLayerId || state.draggingCalloutId || state.draggingPoiId);
+  const focusId = state.draggingCalloutId || state.draggingPoiId || state.selectedLayerId;
+
+  state._floatingPins.forEach(pin => {
+    const scr = mapToScreen(pin.mapX, pin.mapY, cam);
+    const isSel = hasFocusEdit && pin.layerId === focusId;
+    const dim = hasFocusEdit ? (isSel ? 1.0 : 0.28) : (pin.isActive ? 1.0 : 0.55);
+    const bob = Math.sin(pin.t * 4.2) * (pin.isActive ? 6 : 2);
+    const pillarH = (pin.isActive ? 92 : 60) * clamp(scr.scale || 1, 0.72, 1.2) + bob;
+    const pinY = scr.y - pillarH;
+    const sc = easeOutBack(clamp(pin.elapsed / 0.42, 0, 1)) * (pin.isActive || isSel ? 1.12 : 0.88);
+
+    ctx.save();
+    ctx.globalAlpha = dim;
+
+    // Ground ellipse glow on tilted map plane
+    ctx.beginPath();
+    ctx.ellipse(scr.x, scr.y, 26, 11, 0, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(pin.color, 0.28);
+    ctx.fill();
+    ctx.strokeStyle = pin.color;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Vertical luminous pillar (light beam) rising from ground to upright floating pin
+    const beam = ctx.createLinearGradient(scr.x, scr.y, scr.x, pinY);
+    beam.addColorStop(0, pin.color);
+    beam.addColorStop(1, 'rgba(255,255,255,0.92)');
+    ctx.beginPath();
+    ctx.moveTo(scr.x, scr.y);
+    ctx.lineTo(scr.x, pinY);
+    ctx.strokeStyle = beam;
+    ctx.lineWidth = isSel || pin.isActive ? 5 : 3;
+    ctx.shadowColor = pin.color;
+    ctx.shadowBlur = isSel || pin.isActive ? 22 : 8;
+    ctx.stroke();
+
+    // Upright floating circular badge (never warped by 3D tilt!)
+    ctx.translate(scr.x, pinY);
+    ctx.scale(sc, sc);
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.fillStyle = '#09101f';
+    ctx.fill();
+    ctx.lineWidth = isSel ? 7 : (pin.isActive ? 5.5 : 3.5);
+    ctx.strokeStyle = isSel ? '#ffffff' : pin.color;
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.font = '30px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pin.icon || '📍', 0, 2);
+    ctx.restore();
   });
 }
 
-function drawCalloutCard(anchorX, anchorY, title, sub, accentColor, isActive = true, elapsed = 99) {
+function measureCalloutDims(title, sub, isActive) {
+  const fs = isActive ? 26 : 21;
   ctx.save();
-  const appear = easeOutCubic(clamp(elapsed / 0.42, 0, 1));
-  const fs = isActive ? 27 : 22;
   ctx.font = `800 ${fs}px "Be Vietnam Pro", sans-serif`;
-  const w1 = ctx.measureText(title).width;
+  const w1 = ctx.measureText(title || '').width;
   let w2 = 0;
   if (sub) {
     ctx.font = `600 ${Math.round(fs * 0.72)}px "Be Vietnam Pro", sans-serif`;
     w2 = ctx.measureText(sub).width;
   }
-
-  const padX = 22, padY = 12;
+  ctx.restore();
+  const padX = 22, padY = 11;
   const bw = Math.min(W - EDGE_PAD * 2, Math.max(w1, w2) + padX * 2);
   const bh = sub ? (fs * 1.9 + padY * 2) : (fs + padY * 2);
+  return { fs, bw, bh };
+}
 
-  const goRight = anchorX < W * 0.52;
-  const elbowX = anchorX + (goRight ? 42 : -42) * appear;
-  const elbowY = anchorY - 56 * appear;
-  const shelfX = elbowX + (goRight ? 28 : -28) * appear;
+function renderScreenCallouts(cam) {
+  state._renderedCalloutBoxes = [];
+  if (!state._screenCallouts || !state._screenCallouts.length) return;
+
+  const isLive = state.isPlaying || state.isExporting;
+  const hasFocusEdit = !isLive && (state.selectedLayerId || state.draggingCalloutId || state.draggingPoiId);
+  const focusId = state.draggingCalloutId || state.draggingPoiId || state.selectedLayerId;
+
+  // Compute initial positions for each callout
+  const cards = [];
+  state._screenCallouts.forEach(item => {
+    // Optional clean mode: hide inactive sub-lines (or hide inactive callouts) during playback
+    const isSel = hasFocusEdit && item.layerId === focusId;
+    if (isLive && state.focusCalloutOnly && !item.isActive) return;
+
+    const l = state.layers.find(x => x.id === item.layerId);
+    const scr = mapToScreen(item.mapX, item.mapY, cam);
+    const isPinLayer = l && l.type === 'poi';
+    const liftY = isPinLayer ? -95 : -56;
+    const ax = clamp(scr.x, EDGE_PAD + 14, W - EDGE_PAD - 14);
+    const ay = clamp(scr.y + (isPinLayer ? -22 : 0), EDGE_PAD + 64, H - EDGE_PAD - 44);
+    const showSub = (!isLive || item.isActive || !state.focusCalloutOnly) ? (item.sub || '') : '';
+    const { fs, bw, bh } = measureCalloutDims(item.title, showSub, item.isActive || isSel);
+
+    const goRight = ax < W * 0.52;
+    const offX = (l && typeof l.calloutOffX === 'number') ? l.calloutOffX : 0;
+    const offY = (l && typeof l.calloutOffY === 'number') ? l.calloutOffY : 0;
+
+    let bx = (goRight ? (ax + 52) : (ax - 52 - bw)) + offX;
+    let by = (ay + liftY - bh / 2) + offY;
+    bx = clamp(bx, EDGE_PAD, W - bw - EDGE_PAD);
+    by = clamp(by, EDGE_PAD + 56, H - bh - EDGE_PAD - 40);
+
+    cards.push({
+      item, l, isSel, ax, ay, bx, by, bw, bh, fs, showSub,
+      hasManualOffset: (Math.abs(offX) > 2 || Math.abs(offY) > 2)
+    });
+  });
+
+  // Auto anti-overlap separation pass (repel overlapping cards vertically!)
+  cards.sort((a, b) => a.by - b.by);
+  const gapY = 12;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < cards.length; i++) {
+      for (let j = i + 1; j < cards.length; j++) {
+        const A = cards[i], B = cards[j];
+        const overlapX = (A.bx < B.bx + B.bw + 8) && (A.bx + A.bw + 8 > B.bx);
+        const overlapY = (A.by < B.by + B.bh + gapY) && (A.by + A.bh + gapY > B.by);
+        if (overlapX && overlapY) {
+          const push = ((A.by + A.bh + gapY) - B.by);
+          if (!B.hasManualOffset) {
+            B.by = clamp(B.by + push, EDGE_PAD + 56, H - B.bh - EDGE_PAD - 40);
+          } else if (!A.hasManualOffset) {
+            A.by = clamp(A.by - push, EDGE_PAD + 56, H - A.bh - EDGE_PAD - 40);
+          } else {
+            B.by = clamp(B.by + push * 0.5, EDGE_PAD + 56, H - B.bh - EDGE_PAD - 40);
+          }
+        }
+      }
+    }
+  }
+
+  // Draw cards & elastic leader lines (dim unselected during edit/drag for crystal-clear Focus Isolation!)
+  cards.forEach(c => {
+    const appear = easeOutCubic(clamp(c.item.elapsed / 0.42, 0, 1));
+    const dim = hasFocusEdit ? (c.isSel ? 1.0 : 0.25) : 1.0;
+    const drawCall = drawCalloutBox(c.ax, c.ay, c.bx, c.by, c.bw, c.bh, c.fs, c.item.title, c.showSub, c.item.accentColor, c.item.isActive || c.isSel, appear * dim, c.isSel);
+    state._renderedCalloutBoxes.push({ layerId: c.item.layerId, x: c.bx, y: c.by, w: c.bw, h: c.bh, ax: c.ax, ay: c.ay });
+  });
+}
+
+function drawCalloutBox(ax, ay, bx, by, bw, bh, fs, title, sub, accentColor, isActive, alpha, isSelectedEdit) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Elastic leader line from card edge back to anchor dot
+  const cardMidX = bx + bw / 2;
+  const cardMidY = by + bh / 2;
+  const attachX = ax < cardMidX ? bx : (bx + bw);
+  const attachY = cardMidY;
+  const elbowX = lerp(ax, attachX, 0.45);
+  const elbowY = attachY;
 
   ctx.beginPath();
-  ctx.moveTo(anchorX, anchorY);
+  ctx.moveTo(ax, ay);
   ctx.lineTo(elbowX, elbowY);
-  ctx.lineTo(shelfX, elbowY);
-  ctx.strokeStyle = accentColor || '#00e5ff';
-  ctx.lineWidth = isActive ? 3.5 : 2;
+  ctx.lineTo(attachX, attachY);
+  ctx.strokeStyle = isSelectedEdit ? '#ffffff' : (accentColor || '#00e5ff');
+  ctx.lineWidth = isSelectedEdit ? 4.5 : (isActive ? 3.5 : 2);
   ctx.shadowColor = accentColor || '#00e5ff';
-  ctx.shadowBlur = isActive ? 14 : 4;
+  ctx.shadowBlur = isSelectedEdit ? 22 : (isActive ? 14 : 4);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(anchorX, anchorY, 6, 0, Math.PI * 2);
+  ctx.arc(ax, ay, 5.5, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
 
-  let bx = goRight ? shelfX : (shelfX - bw);
-  let by = elbowY - bh / 2;
-  bx = clamp(bx, EDGE_PAD, W - bw - EDGE_PAD);
-  by = clamp(by, EDGE_PAD, H - bh - EDGE_PAD);
-
-  ctx.globalAlpha = appear * (isActive ? 1.0 : 0.85);
-  ctx.shadowColor = isActive ? hexToRgba(accentColor, 0.55) : 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = isActive ? 22 : 10;
+  // Glass card body
+  ctx.shadowColor = isSelectedEdit ? '#ffffff' : (isActive ? hexToRgba(accentColor, 0.58) : 'rgba(0,0,0,0.45)');
+  ctx.shadowBlur = isSelectedEdit ? 28 : (isActive ? 22 : 10);
   drawRoundedRect(ctx, bx, by, bw, bh, 14);
-  ctx.fillStyle = isActive ? 'rgba(9, 14, 26, 0.94)' : 'rgba(11, 15, 25, 0.78)';
+  ctx.fillStyle = isSelectedEdit ? 'rgba(18, 28, 52, 0.97)' : (isActive ? 'rgba(9, 14, 26, 0.94)' : 'rgba(11, 15, 25, 0.80)');
   ctx.fill();
 
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = hexToRgba(accentColor, isActive ? 0.95 : 0.55);
-  ctx.lineWidth = isActive ? 3 : 2;
+  ctx.strokeStyle = isSelectedEdit ? '#ffffff' : hexToRgba(accentColor, isActive ? 0.96 : 0.55);
+  ctx.lineWidth = isSelectedEdit ? 4 : (isActive ? 3 : 2);
   ctx.stroke();
 
   ctx.fillStyle = accentColor || '#00e5ff';
@@ -1070,78 +1323,87 @@ function drawCalloutCard(anchorX, anchorY, title, sub, accentColor, isActive = t
   ctx.restore();
 }
 
-function drawShockwavesAndSparks(cx, cy, color, t, elapsed) {
+function drawShockwavesAndSparks(cx, cy, color, t, elapsed, c = ctx) {
   for (let k = 0; k < 2; k++) {
     const phase = ((t * 1.15 + k * 0.5) % 1);
     const r = 24 + phase * 112;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = (1 - phase) * 0.78;
-    ctx.lineWidth = 5 * (1 - phase) + 1.5;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 16;
-    ctx.stroke();
-    ctx.restore();
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.strokeStyle = color;
+    c.globalAlpha = (1 - phase) * 0.78;
+    c.lineWidth = 5 * (1 - phase) + 1.5;
+    c.shadowColor = color;
+    c.shadowBlur = 16;
+    c.stroke();
+    c.restore();
   }
   if (elapsed < 1.1) {
     const p = elapsed / 1.1;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + p * 0.5;
       const dist = 24 + easeOutCubic(p) * 98;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, 5 * (1 - p), 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 12;
-      ctx.globalAlpha = 1 - p;
-      ctx.fill();
-      ctx.restore();
+      c.save();
+      c.beginPath();
+      c.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, 5 * (1 - p), 0, Math.PI * 2);
+      c.fillStyle = '#ffffff';
+      c.shadowColor = color;
+      c.shadowBlur = 12;
+      c.globalAlpha = 1 - p;
+      c.fill();
+      c.restore();
     }
   }
 }
 
-function renderLayer(l, t, activeUnit) {
+function renderLayer(l, t, activeUnit, targetCtx = ctx) {
   const isLive = state.isPlaying || state.isExporting;
+  // Never let late points peek out behind the Finale End-Card!
+  if (isLive && state.finaleMode !== 'none' && l.startTime >= getFinaleStartSec() - 0.15) return;
+
   const activeStart = activeUnit ? activeUnit.startTime : l.startTime;
   const isActive = !activeUnit || activeUnit.layers.some(x => x.id === l.id);
   const effectiveStart = (isActive && activeUnit && activeUnit.layers.length > 1) ? activeStart : l.startTime;
   if (isLive && t < effectiveStart) return;
 
-  const dimFactor = (isLive || state.spotlightEnabled) && activeUnit && !isActive ? 0.34 : 1.0;
+  const hasFocusEdit = !isLive && (state.selectedLayerId || state.draggingCalloutId || state.draggingPoiId);
+  const focusId = state.draggingCalloutId || state.draggingPoiId || state.selectedLayerId;
+  const isSelEdit = hasFocusEdit && l.id === focusId;
+
+  const dimFactor = hasFocusEdit
+    ? (isSelEdit ? 1.0 : 0.25)
+    : ((isLive || state.spotlightEnabled) && activeUnit && !isActive ? 0.34 : 1.0);
   const elapsed = isLive ? Math.max(0, t - effectiveStart) : 99;
   const prog = clamp(elapsed / 1.15, 0, 1);
   const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
 
-  ctx.save();
-  ctx.globalAlpha = dimFactor;
+  targetCtx.save();
+  targetCtx.globalAlpha = dimFactor;
 
   if (l.type === 'plot' && l.points.length >= 3) {
     const pts = l.points.map(p => ({ x: p.x * W, y: p.y * H }));
-    ctx.beginPath();
-    pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
-    ctx.closePath();
+    targetCtx.beginPath();
+    pts.forEach((p, idx) => idx === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
+    targetCtx.closePath();
 
-    ctx.fillStyle = hexToRgba(l.color, prog * (isActive ? (0.35 + pulse * 0.16) : 0.18));
-    ctx.fill();
+    targetCtx.fillStyle = hexToRgba(l.color, prog * (isActive ? (0.35 + pulse * 0.16) : 0.18));
+    targetCtx.fill();
 
-    ctx.shadowColor = l.color;
-    ctx.shadowBlur = isActive ? 36 : 10;
-    ctx.strokeStyle = l.color;
-    ctx.lineWidth = (l.size || 10) * (isActive ? 1.25 : 0.9);
-    ctx.lineJoin = 'round';
-    ctx.stroke();
+    targetCtx.shadowColor = l.color;
+    targetCtx.shadowBlur = isActive ? 36 : 10;
+    targetCtx.strokeStyle = l.color;
+    targetCtx.lineWidth = (l.size || 10) * (isActive ? 1.25 : 0.9);
+    targetCtx.lineJoin = 'round';
+    targetCtx.stroke();
 
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = isActive ? 4 : 2;
-    ctx.stroke();
+    targetCtx.shadowBlur = 0;
+    targetCtx.strokeStyle = '#ffffff';
+    targetCtx.lineWidth = isActive ? 4 : 2;
+    targetCtx.stroke();
 
     const c = getLayerCenter(l);
     const cx = c.x * W, cy = c.y * H;
-    if (isActive) drawShockwavesAndSparks(cx, cy, l.color, t, elapsed);
+    if (isActive) drawShockwavesAndSparks(cx, cy, l.color, t, elapsed, targetCtx);
     if (l.label) queueScreenCallout(cx, cy, '📌 ' + l.label, l.sub || '', l.color, isActive, elapsed, l.id);
   }
 
@@ -1157,19 +1419,19 @@ function renderLayer(l, t, activeUnit) {
     const drawLen = totalLen * easeInOutCubic(prog);
 
     const buildPath = () => {
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
+      targetCtx.beginPath();
+      targetCtx.moveTo(pts[0].x, pts[0].y);
       let acc = 0, head = pts[0];
       for (let i = 0; i < segLens.length; i++) {
         if (acc + segLens[i] <= drawLen) {
-          ctx.lineTo(pts[i + 1].x, pts[i + 1].y);
+          targetCtx.lineTo(pts[i + 1].x, pts[i + 1].y);
           acc += segLens[i];
           head = pts[i + 1];
         } else {
           const frac = segLens[i] > 0 ? (drawLen - acc) / segLens[i] : 0;
           const hx = lerp(pts[i].x, pts[i + 1].x, frac);
           const hy = lerp(pts[i].y, pts[i + 1].y, frac);
-          ctx.lineTo(hx, hy);
+          targetCtx.lineTo(hx, hy);
           head = { x: hx, y: hy };
           break;
         }
@@ -1177,34 +1439,43 @@ function renderLayer(l, t, activeUnit) {
       return head;
     };
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.shadowColor = l.color;
-    ctx.shadowBlur = isActive ? 36 : 12;
-    ctx.strokeStyle = l.color;
-    ctx.lineWidth = (l.size || 14) * (isActive ? 1.65 : 1.1);
+    targetCtx.lineCap = 'round';
+    targetCtx.lineJoin = 'round';
+    targetCtx.shadowColor = l.color;
+    targetCtx.shadowBlur = isActive ? 36 : 12;
+    targetCtx.strokeStyle = l.color;
+    targetCtx.lineWidth = (l.size || 14) * (isActive ? 1.65 : 1.1);
     const head = buildPath();
-    ctx.stroke();
+    targetCtx.stroke();
 
-    if (isActive) {
-      ctx.save();
-      ctx.shadowBlur = 0;
-      ctx.setLineDash([28, 34]);
-      ctx.lineDashOffset = -t * 145;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(5, (l.size || 14) * 0.48);
+    if (isActive || isSelEdit) {
+      targetCtx.save();
+      targetCtx.shadowBlur = 12;
+      targetCtx.shadowColor = '#ffffff';
+      targetCtx.setLineDash([22, 46]);
+      targetCtx.lineDashOffset = -t * 185;
+      targetCtx.strokeStyle = '#ffffff';
+      targetCtx.lineWidth = Math.max(5, (l.size || 14) * 0.46);
       buildPath();
-      ctx.stroke();
-      ctx.restore();
+      targetCtx.stroke();
+
+      // Secondary golden traffic flow dot
+      targetCtx.setLineDash([8, 92]);
+      targetCtx.lineDashOffset = -t * 260 + 40;
+      targetCtx.strokeStyle = '#fef08a';
+      targetCtx.lineWidth = Math.max(6, (l.size || 14) * 0.56);
+      buildPath();
+      targetCtx.stroke();
+      targetCtx.restore();
     }
 
     if (prog < 0.99 && prog > 0.02) {
-      ctx.beginPath();
-      ctx.arc(head.x, head.y, (l.size || 14) * 1.15, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = l.color;
-      ctx.shadowBlur = 28;
-      ctx.fill();
+      targetCtx.beginPath();
+      targetCtx.arc(head.x, head.y, (l.size || 14) * 1.15, 0, Math.PI * 2);
+      targetCtx.fillStyle = '#ffffff';
+      targetCtx.shadowColor = l.color;
+      targetCtx.shadowBlur = 28;
+      targetCtx.fill();
     }
 
     if (l.label && prog > 0.25) {
@@ -1217,46 +1488,46 @@ function renderLayer(l, t, activeUnit) {
     const cx = l.points[0].x * W, cy = l.points[0].y * H;
     const maxR = clamp(l.radius || 0.27, 0.08, 0.48) * W * easeOutCubic(prog);
 
-    const rg = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(12, maxR));
+    const rg = targetCtx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(12, maxR));
     rg.addColorStop(0, hexToRgba(l.color, 0.04));
     rg.addColorStop(0.8, hexToRgba(l.color, isActive ? 0.16 : 0.08));
     rg.addColorStop(1, hexToRgba(l.color, isActive ? 0.36 : 0.16));
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
-    ctx.fillStyle = rg;
-    ctx.fill();
+    targetCtx.beginPath();
+    targetCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    targetCtx.fillStyle = rg;
+    targetCtx.fill();
 
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR * 0.55, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(l.color, 0.35);
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+    targetCtx.beginPath();
+    targetCtx.arc(cx, cy, maxR * 0.55, 0, Math.PI * 2);
+    targetCtx.strokeStyle = hexToRgba(l.color, 0.35);
+    targetCtx.lineWidth = 2.5;
+    targetCtx.stroke();
 
-    ctx.save();
-    ctx.setLineDash([20, 12]);
-    ctx.lineDashOffset = -t * 50;
-    ctx.strokeStyle = l.color;
-    ctx.lineWidth = isActive ? 6 : 3.5;
-    ctx.shadowColor = l.color;
-    ctx.shadowBlur = isActive ? 22 : 8;
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.save();
+    targetCtx.setLineDash([20, 12]);
+    targetCtx.lineDashOffset = -t * 50;
+    targetCtx.strokeStyle = l.color;
+    targetCtx.lineWidth = isActive ? 6 : 3.5;
+    targetCtx.shadowColor = l.color;
+    targetCtx.shadowBlur = isActive ? 22 : 8;
+    targetCtx.stroke();
+    targetCtx.restore();
 
     if (isActive) {
       const ang = (t * 2.4) % (Math.PI * 2);
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, maxR, ang - 0.85, ang);
-      ctx.closePath();
-      ctx.fillStyle = hexToRgba(l.color, 0.28);
-      ctx.fill();
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx, cy);
+      targetCtx.arc(cx, cy, maxR, ang - 0.85, ang);
+      targetCtx.closePath();
+      targetCtx.fillStyle = hexToRgba(l.color, 0.28);
+      targetCtx.fill();
 
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4.5;
-      ctx.stroke();
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx, cy);
+      targetCtx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
+      targetCtx.strokeStyle = '#ffffff';
+      targetCtx.lineWidth = 4.5;
+      targetCtx.stroke();
     }
 
     if (l.label && prog > 0.35) {
@@ -1266,32 +1537,11 @@ function renderLayer(l, t, activeUnit) {
 
   else if (l.type === 'poi' && l.points.length >= 1) {
     const px = l.points[0].x * W, py = l.points[0].y * H;
-    const sc = easeOutBack(clamp(elapsed / 0.45, 0, 1)) * (isActive ? 1.15 : 0.92);
-
-    if (isActive) drawShockwavesAndSparks(px, py, l.color, t, elapsed);
-
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.scale(sc, sc);
-    ctx.beginPath();
-    ctx.arc(0, 0, 28, 0, Math.PI * 2);
-    ctx.fillStyle = '#09101f';
-    ctx.shadowColor = l.color;
-    ctx.shadowBlur = isActive ? 28 : 10;
-    ctx.fill();
-    ctx.lineWidth = isActive ? 6 : 4;
-    ctx.strokeStyle = l.color;
-    ctx.stroke();
-
-    ctx.shadowBlur = 0;
-    ctx.font = '30px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(l.icon || '📍', 0, 2);
-    ctx.restore();
-
+    if (isActive || isSelEdit) drawShockwavesAndSparks(px, py, l.color, t, elapsed, targetCtx);
+    // Queue upright 3D floating pin + vertical light beam (never squished by 3D tilt!)
+    queueFloatingPin(px, py, l.icon || '📍', l.color, isActive || isSelEdit, elapsed, t, l.id);
     if (l.label) {
-      queueScreenCallout(px, py - 24, l.label, l.sub || '', l.color, isActive, elapsed, l.id);
+      queueScreenCallout(px, py, l.label, l.sub || '', l.color, isActive || isSelEdit, elapsed, l.id);
     }
   }
 
@@ -1301,41 +1551,43 @@ function renderLayer(l, t, activeUnit) {
     const curX = lerp(p0.x, p1.x, easeInOutCubic(prog));
     const curY = lerp(p0.y, p1.y, easeInOutCubic(prog));
 
-    ctx.save();
-    ctx.setLineDash([24, 14]);
-    ctx.lineDashOffset = -t * 95;
-    ctx.strokeStyle = l.color;
-    ctx.lineWidth = (l.size || 12) * (isActive ? 1.25 : 0.9);
-    ctx.lineCap = 'round';
-    ctx.shadowColor = l.color;
-    ctx.shadowBlur = isActive ? 28 : 10;
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.lineTo(curX, curY);
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.save();
+    targetCtx.setLineDash([24, 14]);
+    targetCtx.lineDashOffset = -t * 95;
+    targetCtx.strokeStyle = l.color;
+    targetCtx.lineWidth = (l.size || 12) * (isActive ? 1.25 : 0.9);
+    targetCtx.lineCap = 'round';
+    targetCtx.shadowColor = l.color;
+    targetCtx.shadowBlur = isActive ? 28 : 10;
+    targetCtx.beginPath();
+    targetCtx.moveTo(p0.x, p0.y);
+    targetCtx.lineTo(curX, curY);
+    targetCtx.stroke();
+    targetCtx.restore();
 
     const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
     const headLen = isActive ? 36 : 26;
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = l.color;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(curX, curY);
-    ctx.lineTo(curX - headLen * Math.cos(angle - Math.PI / 6), curY - headLen * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(curX - headLen * Math.cos(angle + Math.PI / 6), curY - headLen * Math.sin(angle + Math.PI / 6));
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.strokeStyle = l.color;
+    targetCtx.lineWidth = 4;
+    targetCtx.beginPath();
+    targetCtx.moveTo(curX, curY);
+    targetCtx.lineTo(curX - headLen * Math.cos(angle - Math.PI / 6), curY - headLen * Math.sin(angle - Math.PI / 6));
+    targetCtx.lineTo(curX - headLen * Math.cos(angle + Math.PI / 6), curY - headLen * Math.sin(angle + Math.PI / 6));
+    targetCtx.closePath();
+    targetCtx.fill();
+    targetCtx.stroke();
 
-    if (isActive && prog > 0.85) drawShockwavesAndSparks(p1.x, p1.y, l.color, t, Math.max(0, elapsed - 0.8));
+    if (isActive && prog > 0.85) drawShockwavesAndSparks(p1.x, p1.y, l.color, t, Math.max(0, elapsed - 0.8), targetCtx);
 
-    if (l.label && prog > 0.35) {
+    if (l.label && prog > 0.25) {
       const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5;
-      queueScreenCallout(mx, my, '➡️ ' + l.label, l.sub || '', l.color, isActive, elapsed, l.id);
+      const animTitle = '➡️ ' + formatAnimatedDistanceText(l.label, prog);
+      const animSub = formatAnimatedDistanceText(l.sub || '', prog);
+      queueScreenCallout(mx, my, animTitle, animSub, l.color, isActive || isSelEdit, elapsed, l.id);
     }
   }
-  ctx.restore();
+  targetCtx.restore();
 }
 
 /* ==========================================================================
@@ -1873,48 +2125,65 @@ function renderSafeZone() {
 
 function renderFrameAtTime(t) {
   ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#070b14';
+  ctx.fillRect(0, 0, W, H);
+
   const inEarthIntro = !!(state.earthVideoEl && t < state.earthIntroDur);
 
   if (!inEarthIntro && !state.mapImage) {
     drawEmptyPlaceholder();
     renderHookOverlay(t);
     renderBadges(t);
+    renderBrandWatermark();
     renderCinematicFinale(t);
     renderSafeZone();
     return;
   }
 
   state._screenCallouts = [];
+  state._floatingPins = [];
   const cam = computeCameraAtTime(t);
   const activeUnit = (state.isPlaying || state.isExporting || state.spotlightEnabled) ? getActiveUnitAtTime(t) : null;
 
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  if (cam.rot) ctx.rotate((cam.rot * Math.PI) / 180);
-  ctx.scale(cam.zoom, cam.zoom);
-  ctx.translate(-cam.cx * W, -cam.cy * H);
+  // Step 1: Render flat ground plane (map + spotlight + plots/roads/radar/arrows) onto offscreen groundCanvas
+  gCtx.clearRect(0, 0, W, H);
+  gCtx.fillStyle = '#070b14';
+  gCtx.fillRect(0, 0, W, H);
+
+  gCtx.save();
+  gCtx.translate(W / 2, H / 2);
+  if (cam.rot) gCtx.rotate((cam.rot * Math.PI) / 180);
+  gCtx.scale(cam.zoom, cam.zoom);
+  gCtx.translate(-cam.cx * W, -cam.cy * H);
 
   if (inEarthIntro) {
-    drawCoverImage(state.earthVideoEl);
+    drawCoverImage(state.earthVideoEl, gCtx);
   } else if (state.mapImage) {
-    ctx.save();
-    ctx.filter = `contrast(${state.mapContrast}) saturate(1.06)`;
-    drawCoverImage(state.mapImage);
-    ctx.restore();
+    gCtx.save();
+    gCtx.filter = `contrast(${state.mapContrast}) saturate(1.06)`;
+    drawCoverImage(state.mapImage, gCtx);
+    gCtx.restore();
   }
 
   if (!inEarthIntro) {
-    renderSpotlightScrim(activeUnit, t);
+    renderSpotlightScrim(activeUnit, t, gCtx);
     const activeIds = new Set(activeUnit ? activeUnit.layers.map(x => x.id) : []);
     state.layers.forEach(l => {
-      if (!activeIds.has(l.id)) renderLayer(l, t, activeUnit);
+      if (!activeIds.has(l.id)) renderLayer(l, t, activeUnit, gCtx);
     });
     if (activeUnit) {
-      activeUnit.layers.forEach(l => renderLayer(l, t, activeUnit));
+      activeUnit.layers.forEach(l => renderLayer(l, t, activeUnit, gCtx));
     }
+  }
+  gCtx.restore();
+
+  // Step 2: Blit groundCanvas onto stageCanvas with genuine 3D Perspective Tilt + Horizon Fog!
+  blitTiltedGround(inEarthIntro ? 0 : (cam.tilt || 0));
+
+  // Draw draft overlay cleanly on top when user is drawing (un-tilted)
+  if (!inEarthIntro && state.draftPoints.length && !state.isExporting) {
     renderDraftOverlay();
   }
-  ctx.restore();
 
   const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.36, W / 2, H / 2, H * 0.65);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
@@ -1922,12 +2191,16 @@ function renderFrameAtTime(t) {
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
-  // Screen-space layers (always razor sharp & NEVER clipped off-screen!)
-  renderScreenCallouts(cam);
+  // Step 3: Screen-space upright 3D layers (always razor sharp, anti-overlap, NEVER warped or clipped!)
+  if (!inEarthIntro) {
+    renderFloatingPins(cam);
+    renderScreenCallouts(cam);
+  }
   renderActivePipPhotos(activeUnit, t, cam);
   renderFlycamHud(t, cam);
   renderHookOverlay(t);
   renderBadges(t);
+  renderBrandWatermark();
   renderCinematicFinale(t);
   renderSafeZone();
 }
@@ -1967,7 +2240,29 @@ canvas.addEventListener('pointerdown', evt => {
         return;
       }
     }
-    // Check ANY layer's center/pin so tapping any Plot/Road/POI/Radar/Arrow selects & allows quick tap-to-edit!
+    // Priority 1: Check Callout Cards so user can DRAG any Callout Card to avoid overlap (with elastic leader line!)
+    const pxS = pt.x * W, pyS = pt.y * H;
+    for (let i = (state._renderedCalloutBoxes || []).length - 1; i >= 0; i--) {
+      const box = state._renderedCalloutBoxes[i];
+      if (pxS >= box.x - 10 && pxS <= box.x + box.w + 10 && pyS >= box.y - 10 && pyS <= box.y + box.h + 10) {
+        const l = state.layers.find(x => x.id === box.layerId);
+        if (l) {
+          state.draggingCalloutId = l.id;
+          state.selectedLayerId = l.id;
+          state._calloutStartOffX = l.calloutOffX || 0;
+          state._calloutStartOffY = l.calloutOffY || 0;
+          const qe = document.getElementById('btnQuickEditSelected');
+          if (qe) qe.classList.remove('hidden');
+          const rc = document.getElementById('btnResetCallouts');
+          if (rc) rc.classList.remove('hidden');
+          refreshLayerList();
+          renderFrameAtTime(state.currentTime);
+          return;
+        }
+      }
+    }
+
+    // Priority 2: Check ANY layer's center/pin so tapping any Plot/Road/POI/Radar/Arrow selects & allows quick tap-to-edit!
     for (let i = state.layers.length - 1; i >= 0; i--) {
       const l = state.layers[i];
       const c = getLayerCenter(l);
@@ -2032,10 +2327,19 @@ canvas.addEventListener('pointerdown', evt => {
 });
 
 canvas.addEventListener('pointermove', evt => {
-  if (!state.draggingBadgeId && !state.draggingPoiId) return;
+  if (!state.draggingBadgeId && !state.draggingPoiId && !state.draggingCalloutId) return;
   const pt = getNormCoords(evt);
-  if (Math.hypot((pt.x - state.dragStartX) * W, (pt.y - state.dragStartY) * H) > 12) {
+  if (Math.hypot((pt.x - state.dragStartX) * W, (pt.y - state.dragStartY) * H) > 10) {
     state.dragMoved = true;
+  }
+  if (state.draggingCalloutId) {
+    const l = state.layers.find(x => x.id === state.draggingCalloutId);
+    if (l) {
+      l.calloutOffX = clamp((state._calloutStartOffX || 0) + (pt.x - state.dragStartX) * W, -480, 480);
+      l.calloutOffY = clamp((state._calloutStartOffY || 0) + (pt.y - state.dragStartY) * H, -520, 520);
+      renderFrameAtTime(state.currentTime);
+    }
+    return;
   }
   if (state.draggingBadgeId) {
     const b = state.badges.find(x => x.id === state.draggingBadgeId);
@@ -2058,14 +2362,17 @@ canvas.addEventListener('pointermove', evt => {
 });
 
 canvas.addEventListener('pointerup', () => {
-  // If user tapped (didn't drag) a map layer while paused in Select mode -> open Edit/Delete modal immediately!
-  if (state.draggingPoiId && !state.dragMoved && !state.isPlaying && state.tool === 'select') {
-    const l = state.layers.find(x => x.id === state.draggingPoiId);
+  // If user tapped (didn't drag) a map layer OR callout card while paused in Select mode -> open Edit/Delete modal!
+  const tapId = state.draggingCalloutId || state.draggingPoiId;
+  if (tapId && !state.dragMoved && !state.isPlaying && state.tool === 'select') {
+    const l = state.layers.find(x => x.id === tapId);
     if (l) openLayerModal(l, true);
   }
   state.draggingBadgeId = null;
   state.draggingPoiId = null;
+  state.draggingCalloutId = null;
   state.dragMoved = false;
+  renderFrameAtTime(state.currentTime);
 });
 
 function addNewLayer(partial) {
@@ -2885,7 +3192,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v3.3_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.4_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -3213,6 +3520,33 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('spotlightDimRange').oninput = e => {
     state.spotlightDim = parseFloat(e.target.value);
     document.getElementById('spotDimVal').textContent = Math.round(state.spotlightDim * 100) + '%';
+    renderFrameAtTime(state.currentTime);
+  };
+  document.getElementById('mapTiltRange').oninput = e => {
+    state.mapTiltDeg = parseFloat(e.target.value) || 0;
+    document.getElementById('tiltVal').textContent = Math.round(state.mapTiltDeg) + '°';
+    renderFrameAtTime(state.currentTime);
+  };
+  document.getElementById('focusCalloutOnlyCheck').onchange = e => {
+    state.focusCalloutOnly = e.target.checked;
+    renderFrameAtTime(state.currentTime);
+  };
+  document.getElementById('btnResetCallouts').onclick = () => {
+    state.layers.forEach(l => { l.calloutOffX = 0; l.calloutOffY = 0; });
+    document.getElementById('btnResetCallouts').classList.add('hidden');
+    renderFrameAtTime(state.currentTime);
+    showToast('↺ Đã xếp lại toàn bộ thẻ chữ về vị trí mặc định!');
+  };
+  document.getElementById('wmEnableCheck').onchange = e => {
+    state.wmEnabled = e.target.checked;
+    renderFrameAtTime(state.currentTime);
+  };
+  document.getElementById('wmTextInput').oninput = e => {
+    state.wmText = e.target.value;
+    renderFrameAtTime(state.currentTime);
+  };
+  document.getElementById('wmPosSelect').onchange = e => {
+    state.wmPos = e.target.value;
     renderFrameAtTime(state.currentTime);
   };
   document.getElementById('mapContrastRange').oninput = e => {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>BĐS Map Studio v3.3 — Undo/Replay • Chạm Sửa • Đa Góc Cam • Callout Khóa Màn Hình</title>
+  <title>BĐS Map Studio v3.4 — Nghiêng 3D • Chống Đè Chữ • Đếm Khoảng Cách • Watermark</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -15,8 +15,8 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1>BĐS Map Studio <span class="ver">v3.3</span></h1>
-        <p>Undo/Replay • Chạm Sửa • Đa Góc Cam • MP4 1080p</p>
+        <h1>BĐS Map Studio <span class="ver">v3.4</span></h1>
+        <p>Nghiêng 3D • Kéo Callout • Đếm Km • MP4 1080p</p>
       </div>
     </div>
     <div class="top-actions">
@@ -67,6 +67,7 @@
         <button id="btnUndoLayer" class="btn-ghost btn-xs" title="Xóa nhanh lớp/điểm vừa thêm nhầm">↩ Hoàn tác lớp</button>
         <button id="btnReplaySegment" class="btn-ghost btn-xs" title="Phát lại nhịp camera của điểm đang chọn hoặc hiện tại">🔁 Replay nhịp</button>
         <button id="btnQuickEditSelected" class="btn-ghost btn-xs hidden" title="Mở hộp thoại sửa điểm đang chọn">✏️ Sửa điểm</button>
+        <button id="btnResetCallouts" class="btn-ghost btn-xs hidden" title="Đưa tất cả thẻ chữ về vị trí mặc định">↺ Xếp lại chữ</button>
       </div>
 
       <!-- QUICK TOOL STRIP -->
@@ -137,9 +138,18 @@
               <input type="range" id="spotlightDimRange" min="0.1" max="0.76" step="0.02" value="0.48" />
             </div>
             <div>
+              <label class="lbl">Góc nghiêng 3D Flycam (<span id="tiltVal">22°</span>)</label>
+              <input type="range" id="mapTiltRange" min="0" max="38" step="1" value="22" />
+            </div>
+          </div>
+          <div class="grid-2 mt-8" style="align-items:center">
+            <div>
               <label class="lbl">Độ nét / Tương phản</label>
               <input type="range" id="mapContrastRange" min="0.9" max="1.35" step="0.02" value="1.10" />
             </div>
+            <label class="checkbox-row" style="margin-top:12px">
+              <input type="checkbox" id="focusCalloutOnlyCheck" /> Gọn chữ (ưu tiên thẻ đang nói)
+            </label>
           </div>
         </div>
 
@@ -366,6 +376,27 @@
             <button id="btnAddBadge" class="btn-accent btn-xs">+ Thêm thẻ</button>
           </div>
           <div id="badgeList" class="badge-list"></div>
+        </div>
+
+        <!-- BRAND WATERMARK -->
+        <div class="card">
+          <div class="row-between">
+            <h3>🔖 Watermark Thương Hiệu</h3>
+            <label class="checkbox-row"><input type="checkbox" id="wmEnableCheck" /> Hiện</label>
+          </div>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Tên kênh / SĐT Zalo</label>
+              <input type="text" id="wmTextInput" placeholder="VD: BĐS Phú Yên • 09xx" />
+            </div>
+            <div>
+              <label class="lbl">Vị trí góc</label>
+              <select id="wmPosSelect">
+                <option value="top-left" selected>Góc trên trái</option>
+                <option value="bottom-left">Góc dưới trái</option>
+              </select>
+            </div>
+          </div>
         </div>
 
         <!-- EXPORT -->
