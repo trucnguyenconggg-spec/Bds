@@ -1,19 +1,16 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v3.0 — Cinematic Real Estate Map Video Studio
-   - Clean Workspace (NO auto-loaded fake demo!)
-   - Gemini API Audio Sync: listens to MP3 voiceover -> locks exact startTime per layer
-   - Dynamic Spotlight Dimming: background darkens + radial spotlight illuminates active point
-   - Continuous Flycam Micro-Motion (never frozen static frames!)
-   - Multi-ring Shockwave, Spark Particles & Animated Tracer Effects on active focus
-   - Timed Badges (startTime / endTime) -> zero clutter at 00:00
-   - Instant Mobile Popup Modal when adding/editing POI, Road, Plot, Radar, Arrow
-   - Organic Cinema SFX Engine (Pink-noise Air Whoosh, Cushioned Sub-Bass, Soft Reverb Chime) + Optional BGM
-   - 1080x1920 @ 30 FPS H.264 + AAC .MP4 Fast-Start via WebCodecs + mp4-muxer
+   BĐS MAP STUDIO v3.1 — Pro Real Estate Map & Finale Video Studio
+   - Gemini 3.5 Flash-Lite / 3.5 Flash / 2.5 Flash Auto-Fallback Audio Sync
+   - Out-of-order POI Semantic Matching (add Chợ/Trường anytime -> AI finds exact timestamp!)
+   - Architectural Leader-Line Callouts (After Effects style angled leader + glass card)
+   - Dynamic Spotlight Dimming + Shockwaves + Sparks + Continuous Flycam Drift + Telemetry HUD
+   - Cinematic Finale End-Card (Real Land/Sổ Đỏ Photo Ken Burns + 3-Stat Spec Bar + Shimmer CTA + Finale Chime)
+   - Organic Cinema SFX Engine + Optional BGM + 1080x1920 @ 30 FPS H.264 + AAC MP4 Fast-Start
    ========================================================================== */
 
 const W = 1080;
 const H = 1920;
-const EDGE_PAD = 32;
+const EDGE_PAD = 34;
 
 const state = {
   // Background media
@@ -21,9 +18,20 @@ const state = {
   earthVideoUrl: null,
   earthIntroDur: 0,
   mapImage: null,
-  spotlightDim: 0.46,
+  spotlightDim: 0.48,
   mapContrast: 1.10,
   spotlightEnabled: true,
+  hudEnabled: true,
+
+  // Cinematic Finale End-Card
+  finaleEnabled: true,
+  finalePhoto: null,
+  finaleDuration: 4.0,
+  finaleTitle: 'CƠ HỘI SỞ HỮU ĐẤT VEN BIỂN',
+  finaleStat1: '150m²',
+  finaleStat2: 'Full Thổ Cư',
+  finaleStat3: '1,2 Tỷ',
+  finaleCta: 'NHẮN "VỊ TRÍ" NHẬN SỔ & ĐỊNH VỊ',
 
   // Playback & timeline
   totalDuration: 20.0,
@@ -57,7 +65,7 @@ const state = {
   selectedLayerId: null,
   selectedBadgeId: null,
 
-  // Pending layer modal
+  // Modal state
   pendingLayerDraft: null,
   editingLayerId: null,
   modalSelectedEmoji: '📍',
@@ -113,6 +121,11 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+function getFinaleStartSec() {
+  if (!state.finaleEnabled) return state.totalDuration + 10;
+  return Math.max(2.0, state.totalDuration - clamp(state.finaleDuration || 4.0, 2.0, Math.max(2.0, state.totalDuration * 0.45)));
+}
+
 /* ==========================================================================
    JSON SCRIPT LOADER & GUIDED STEP-BY-STEP DRAWING QUEUE
    ========================================================================== */
@@ -129,10 +142,7 @@ function setToolActive(toolName) {
 function applyJsonScript() {
   const raw = document.getElementById('jsonScriptInput').value.trim();
   const statusEl = document.getElementById('jsonStatus');
-  if (!raw) {
-    showToast('Vui lòng dán JSON kịch bản trước!');
-    return;
-  }
+  if (!raw) { showToast('Vui lòng dán JSON kịch bản trước!'); return; }
 
   let parsed;
   try {
@@ -140,7 +150,7 @@ function applyJsonScript() {
     parsed = JSON.parse(cleaned);
   } catch (err) {
     statusEl.textContent = '⚠️ JSON lỗi cú pháp: ' + err.message;
-    showToast('JSON bị sai cú pháp, hãy kiểm tra lại!');
+    showToast('JSON bị sai cú pháp!');
     return;
   }
 
@@ -151,26 +161,41 @@ function applyJsonScript() {
     return;
   }
 
-  // 1. Smart Timed Badges (so screen is NOT cluttered at 00:00!)
+  // Optional finale block from JSON
+  if (parsed.finale && typeof parsed.finale === 'object') {
+    if (parsed.finale.title) { state.finaleTitle = parsed.finale.title; document.getElementById('finaleTitleInput').value = state.finaleTitle; }
+    if (parsed.finale.stat1) { state.finaleStat1 = parsed.finale.stat1; document.getElementById('finaleStat1').value = state.finaleStat1; }
+    if (parsed.finale.stat2) { state.finaleStat2 = parsed.finale.stat2; document.getElementById('finaleStat2').value = state.finaleStat2; }
+    if (parsed.finale.stat3) { state.finaleStat3 = parsed.finale.stat3; document.getElementById('finaleStat3').value = state.finaleStat3; }
+    if (parsed.finale.cta) { state.finaleCta = parsed.finale.cta; document.getElementById('finaleCtaInput').value = state.finaleCta; }
+  } else if (badgesArr.length) {
+    // Auto-populate Finale Title & CTA cleanly from JSON badges so Finale is never generic
+    const first = badgesArr[0];
+    const last = badgesArr[badgesArr.length - 1];
+    if (first && first.text) { state.finaleTitle = first.text; document.getElementById('finaleTitleInput').value = state.finaleTitle; }
+    if (last && (last.sub || last.text)) { state.finaleCta = (last.sub || last.text).toUpperCase(); document.getElementById('finaleCtaInput').value = state.finaleCta; }
+  }
+
+  // Timed Badges (auto hide before Finale so zero overlap!)
   if (badgesArr.length) {
-    const dur = state.totalDuration || 20;
+    const mapEnd = Math.max(4, getFinaleStartSec() - 0.3);
     state.badges = badgesArr.map((b, i) => {
       const isTop = b.pos === 'top' || i === 0;
       const isBot = b.pos === 'bottom' || (i === badgesArr.length - 1 && badgesArr.length > 1);
-      const defY = isTop ? 0.13 : (isBot ? 0.76 : 0.24);
-      const defStart = typeof b.startTime === 'number' ? b.startTime : (isTop ? 0.3 : (isBot ? Math.max(4, dur * 0.65) : Math.max(2, dur * 0.35)));
-      const defEnd = typeof b.endTime === 'number' ? b.endTime : (isTop ? dur : (isBot ? dur : Math.min(dur, defStart + 5.5)));
+      const defY = isTop ? 0.13 : (isBot ? 0.77 : 0.24);
+      const defStart = typeof b.startTime === 'number' ? b.startTime : (isTop ? 0.3 : (isBot ? Math.max(3, mapEnd * 0.55) : Math.max(1.5, mapEnd * 0.28)));
+      const defEnd = typeof b.endTime === 'number' ? b.endTime : (isTop ? mapEnd : Math.min(mapEnd, defStart + 5.0));
       return {
         id: uid(),
         text: b.text || '',
         sub: b.sub || '',
         x: typeof b.x === 'number' ? clamp(b.x, 0.1, 0.9) : 0.5,
         y: typeof b.y === 'number' ? clamp(b.y, 0.08, 0.88) : defY,
-        fontSize: b.fontSize || (isTop ? 36 : 29),
+        fontSize: b.fontSize || (isTop ? 36 : 28),
         bgAlpha: b.bgAlpha ?? 0.84,
         accent: b.accent || (isTop ? '#f59e0b' : (isBot ? '#10b981' : '#00e5ff')),
         startTime: parseFloat(defStart.toFixed(1)),
-        endTime: parseFloat(defEnd.toFixed(1))
+        endTime: parseFloat(Math.max(defStart + 1.5, defEnd).toFixed(1))
       };
     });
     refreshBadgeList();
@@ -184,6 +209,7 @@ function applyJsonScript() {
     state.stepQueue = stepsArr.map(s => ({
       type: ['plot', 'road', 'poi', 'radar', 'arrow'].includes(s.type) ? s.type : 'poi',
       label: s.label || 'Điểm mới',
+      sub: s.sub || '',
       icon: s.icon || '📍',
       color: s.color || '#00e5ff',
       size: s.size || (s.type === 'radar' ? 18 : 14),
@@ -192,7 +218,7 @@ function applyJsonScript() {
     }));
     state.queueIndex = 0;
     activateCurrentQueueStep();
-    statusEl.innerHTML = `✅ Đã nạp <b>${badgesArr.length} thẻ chữ hẹn giờ</b> và <b>${stepsArr.length} bước chấm</b>. Chấm lần lượt trên bản đồ theo thanh hướng dẫn!`;
+    statusEl.innerHTML = `✅ Đã nạp <b>${badgesArr.length} thẻ chữ</b>, <b>${stepsArr.length} bước chấm</b> & cập nhật cảnh Chốt Cuối.`;
     document.querySelector('.stage-col').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } else {
     statusEl.innerHTML = `✅ Đã cập nhật <b>${badgesArr.length} thẻ chữ</b>.`;
@@ -225,11 +251,8 @@ function activateCurrentQueueStep() {
 function advanceQueueStep() {
   if (state.queueIndex < 0) return;
   state.queueIndex++;
-  if (state.queueIndex >= state.stepQueue.length) {
-    exitStepQueue(true);
-  } else {
-    activateCurrentQueueStep();
-  }
+  if (state.queueIndex >= state.stepQueue.length) exitStepQueue(true);
+  else activateCurrentQueueStep();
 }
 
 function exitStepQueue(completed = false) {
@@ -239,31 +262,31 @@ function exitStepQueue(completed = false) {
   if (completed) {
     setToolActive('select');
     autoDistributeLayers();
-    showToast('✅ Đã chấm xong! Sang Tab 3 bấm "🤖 AI Nghe Giọng" để khớp camera!');
+    showToast('✅ Chấm xong! Sang Tab 3 bấm "🤖 AI Nghe Giọng" để khớp camera!');
   }
 }
 
 function autoDistributeLayers() {
   if (!state.layers.length) return;
-  const start = Math.max(0.5, state.earthIntroDur || 0.5);
-  const endPad = 2.0;
-  const avail = Math.max(3, state.totalDuration - start - endPad);
-  const step = avail / state.layers.length;
+  const start = Math.max(0.4, state.earthIntroDur || 0.4);
+  const endBound = state.finaleEnabled ? Math.max(start + 3, getFinaleStartSec() - 0.5) : Math.max(start + 3, state.totalDuration - 1.5);
+  const step = (endBound - start) / state.layers.length;
   state.layers.forEach((l, i) => {
     l.startTime = parseFloat((start + i * step).toFixed(2));
-    l.duration = parseFloat(Math.max(1.8, step).toFixed(2));
+    l.duration = parseFloat(Math.max(1.6, step).toFixed(2));
   });
   refreshLayerList();
   renderFrameAtTime(state.currentTime);
 }
 
 /* ==========================================================================
-   LAYER NAMING MODAL (Fixes manual POI / Road / Plot naming!)
+   LAYER NAMING MODAL
    ========================================================================== */
 function openLayerModal(draftOrLayer, isEdit = false) {
   const modal = document.getElementById('layerModal');
   const titleEl = document.getElementById('modalTitle');
   const lblInp = document.getElementById('modalLabelInput');
+  const subInp = document.getElementById('modalSubInput');
   const colInp = document.getElementById('modalColorInput');
   const zoomSel = document.getElementById('modalZoomSelect');
   const iconGrp = document.getElementById('modalIconGroup');
@@ -277,6 +300,7 @@ function openLayerModal(draftOrLayer, isEdit = false) {
   };
   titleEl.textContent = isEdit ? '✏️ Chỉnh sửa điểm / nét vẽ' : (typeTitles[draftOrLayer.type] || 'Đặt tên lớp mới');
   lblInp.value = isEdit ? (draftOrLayer.label || '') : '';
+  subInp.value = isEdit ? (draftOrLayer.sub || '') : '';
   colInp.value = draftOrLayer.color || (draftOrLayer.type === 'plot' ? '#f59e0b' : '#00e5ff');
   zoomSel.value = String(draftOrLayer.cameraZoom || 1.3);
   if (!zoomSel.value) zoomSel.value = '1.3';
@@ -305,6 +329,7 @@ function closeLayerModal() {
 
 function saveLayerModal() {
   const lbl = document.getElementById('modalLabelInput').value.trim();
+  const sub = document.getElementById('modalSubInput').value.trim();
   const color = document.getElementById('modalColorInput').value;
   const zoom = parseFloat(document.getElementById('modalZoomSelect').value) || 1.3;
 
@@ -312,6 +337,7 @@ function saveLayerModal() {
     const l = state.layers.find(x => x.id === state.editingLayerId);
     if (l) {
       l.label = lbl || l.label;
+      l.sub = sub;
       l.color = color;
       l.cameraZoom = zoom;
       if (l.type === 'poi') l.icon = state.modalSelectedEmoji;
@@ -325,6 +351,7 @@ function saveLayerModal() {
     addNewLayer({
       ...d,
       label: lbl || defNames[d.type] || 'Điểm mới',
+      sub,
       color,
       cameraZoom: zoom,
       icon: d.type === 'poi' ? state.modalSelectedEmoji : undefined
@@ -334,15 +361,12 @@ function saveLayerModal() {
 }
 
 /* ==========================================================================
-   ACTIVE FOCUS + CONTINUOUS FLYCAM MICRO-MOTION CAMERA
+   ACTIVE FOCUS + CONTINUOUS FLYCAM CAMERA
    ========================================================================== */
 function getLayerCenter(layer) {
   if (!layer || !layer.points || !layer.points.length) return { x: 0.5, y: 0.5 };
   if (layer.type === 'arrow' && layer.points.length >= 2) {
-    return {
-      x: (layer.points[0].x + layer.points[1].x) * 0.5,
-      y: (layer.points[0].y + layer.points[1].y) * 0.5
-    };
+    return { x: (layer.points[0].x + layer.points[1].x) * 0.5, y: (layer.points[0].y + layer.points[1].y) * 0.5 };
   }
   let sx = 0, sy = 0;
   layer.points.forEach(p => { sx += p.x; sy += p.y; });
@@ -351,54 +375,48 @@ function getLayerCenter(layer) {
 
 function getActiveLayerAtTime(t) {
   if (state.earthVideoEl && t < state.earthIntroDur) return null;
+  if (state.finaleEnabled && t >= getFinaleStartSec()) return null;
   const sorted = [...state.layers].sort((a, b) => a.startTime - b.startTime);
   let active = null;
   for (let i = 0; i < sorted.length; i++) {
     if (t >= sorted[i].startTime) active = sorted[i];
-  }
-  // In final 2.0s overview reveal, return null so everything lights up together
-  if (active && state.totalDuration > 6 && t > state.totalDuration - 2.0) {
-    return null;
   }
   return active;
 }
 
 function computeCameraAtTime(t) {
   if (state.earthVideoEl && t < state.earthIntroDur) {
-    return { cx: 0.5, cy: 0.5, zoom: 1.0 };
+    return { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0 };
   }
-  // Lock at 1.0x when user is drawing/dragging in paused mode
   if (!state.isPlaying && !state.isExporting && (state.tool !== 'select' || state.draggingBadgeId || state.draggingPoiId)) {
-    return { cx: 0.5, cy: 0.5, zoom: 1.0 };
+    return { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0 };
   }
 
   const sorted = [...state.layers].sort((a, b) => a.startTime - b.startTime);
+  const finaleStart = getFinaleStartSec();
   if (!sorted.length) {
-    // Gentle slow push-in even with 0 layers
-    const drift = 1.0 + 0.05 * clamp(t / Math.max(1, state.totalDuration), 0, 1);
-    return { cx: 0.5, cy: 0.5, zoom: drift };
+    const drift = 1.0 + 0.06 * clamp(t / Math.max(1, state.totalDuration), 0, 1);
+    return { cx: 0.5, cy: 0.5, zoom: drift, angle: 0 };
   }
 
-  let prev = { cx: 0.5, cy: 0.5, zoom: 1.0 };
+  let prev = { cx: 0.5, cy: 0.5, zoom: 1.0, angle: 0 };
   for (let i = 0; i < sorted.length; i++) {
     const l = sorted[i];
-    const nextStart = (i + 1 < sorted.length) ? sorted[i + 1].startTime : Math.max(l.startTime + 2.5, state.totalDuration - 2.0);
-    const segDur = Math.max(1.2, nextStart - l.startTime);
+    const nextStart = (i + 1 < sorted.length) ? sorted[i + 1].startTime : Math.min(finaleStart, state.totalDuration);
+    const segDur = Math.max(1.1, nextStart - l.startTime);
     const baseZoom = parseFloat(l.cameraZoom) || 1.3;
     const c = getLayerCenter(l);
-
     const transDur = Math.min(0.85, segDur * 0.45);
-    if (t < l.startTime) {
-      return prev;
-    }
 
-    // Continuous micro Ken-Burns zoom-in (+6% over the hold segment -> NEVER static!)
+    if (t < l.startTime) return prev;
+
     const holdProg = clamp((t - l.startTime) / segDur, 0, 1);
     const liveZoom = baseZoom + holdProg * 0.08;
     const target = {
       cx: clamp(c.x, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
       cy: clamp(c.y, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
-      zoom: liveZoom
+      zoom: liveZoom,
+      angle: (c.x - 0.5) * 28 // Subtle compass heading response
     };
 
     if (t >= l.startTime && t < l.startTime + transDur) {
@@ -406,19 +424,8 @@ function computeCameraAtTime(t) {
       return {
         cx: lerp(prev.cx, target.cx, k),
         cy: lerp(prev.cy, target.cy, k),
-        zoom: lerp(prev.zoom, target.zoom, k)
-      };
-    }
-
-    // Final 2.0s smooth pull-back to full overview
-    const isLast = i === sorted.length - 1;
-    const endStart = Math.max(l.startTime + transDur, state.totalDuration - 2.0);
-    if (isLast && t > endStart) {
-      const k = easeInOutCubic(clamp((t - endStart) / 1.7, 0, 1));
-      return {
-        cx: lerp(target.cx, 0.5, k),
-        cy: lerp(target.cy, 0.5, k),
-        zoom: lerp(target.zoom, 1.02, k)
+        zoom: lerp(prev.zoom, target.zoom, k),
+        angle: lerp(prev.angle, target.angle, k)
       };
     }
 
@@ -429,9 +436,9 @@ function computeCameraAtTime(t) {
 }
 
 /* ==========================================================================
-   CANVAS RENDERER (1080x1920) — SPOTLIGHT DIMMING + CINEMATIC EFFECTS
+   CANVAS RENDERER (1080x1920) — AE CALLOUTS + SPOTLIGHT + FINALE END-CARD
    ========================================================================== */
-function drawCoverImage(source) {
+function drawCoverImage(source, targetCtx = ctx, scaleBoost = 1.0) {
   const sw = source.videoWidth || source.naturalWidth || source.width;
   const sh = source.videoHeight || source.naturalHeight || source.height;
   if (!sw || !sh) return;
@@ -440,7 +447,15 @@ function drawCoverImage(source) {
   let sx = 0, sy = 0, cw = sw, ch = sh;
   if (sRatio > dRatio) { cw = sh * dRatio; sx = (sw - cw) * 0.5; }
   else { ch = sw / dRatio; sy = (sh - ch) * 0.5; }
-  ctx.drawImage(source, sx, sy, cw, ch, 0, 0, W, H);
+
+  targetCtx.save();
+  if (scaleBoost !== 1.0) {
+    targetCtx.translate(W / 2, H / 2);
+    targetCtx.scale(scaleBoost, scaleBoost);
+    targetCtx.translate(-W / 2, -H / 2);
+  }
+  targetCtx.drawImage(source, sx, sy, cw, ch, 0, 0, W, H);
+  targetCtx.restore();
 }
 
 function drawRoundedRect(c, x, y, w, h, r) {
@@ -460,7 +475,6 @@ function drawEmptyPlaceholder() {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle architectural map grid
   ctx.strokeStyle = 'rgba(0, 229, 255, 0.05)';
   ctx.lineWidth = 2;
   for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
@@ -469,19 +483,17 @@ function drawEmptyPlaceholder() {
   ctx.fillStyle = '#f59e0b';
   ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('BĐS MAP STUDIO v3.0', W / 2, H * 0.44);
+  ctx.fillText('BĐS MAP STUDIO v3.1', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
-  ctx.font = '600 30px "Be Vietnam Pro", sans-serif';
-  ctx.fillText('Bước 1: Nạp Video Google Earth', W / 2, H * 0.50);
-  ctx.fillText('hoặc Ảnh vệ tinh ở Tab 1', W / 2, H * 0.54);
+  ctx.font = '600 28px "Be Vietnam Pro", sans-serif';
+  ctx.fillText('Bước 1: Nạp Google Earth & Giọng đọc ở Tab 1', W / 2, H * 0.49);
+  ctx.fillText('Bước 2: Dán JSON hoặc chấm điểm ở Tab 2', W / 2, H * 0.53);
 }
 
-/* Dynamic Spotlight Dimmer: darkens entire map EXCEPT a luminous spotlight around active layer */
 function renderSpotlightScrim(activeLayer, t) {
   if (!state.spotlightEnabled) return;
   const dimStrength = activeLayer ? state.spotlightDim : 0.14;
-
   if (!activeLayer) {
     ctx.fillStyle = `rgba(5, 9, 18, ${dimStrength})`;
     ctx.fillRect(0, 0, W, H);
@@ -489,82 +501,126 @@ function renderSpotlightScrim(activeLayer, t) {
   }
 
   const c = getLayerCenter(activeLayer);
-  const cx = c.x * W;
-  const cy = c.y * H;
+  const cx = c.x * W, cy = c.y * H;
   const elapsed = Math.max(0, t - activeLayer.startTime);
   const openK = easeOutCubic(clamp(elapsed / 0.55, 0, 1));
-  const innerR = (activeLayer.type === 'radar' ? (activeLayer.radius || 0.25) * W * 0.85 : 170) * openK;
-  const outerR = Math.max(innerR + 260, 560);
+  const innerR = (activeLayer.type === 'radar' ? (activeLayer.radius || 0.25) * W * 0.85 : 175) * openK;
+  const outerR = Math.max(innerR + 280, 580);
 
   const grad = ctx.createRadialGradient(cx, cy, Math.max(10, innerR * 0.45), cx, cy, outerR);
   grad.addColorStop(0, 'rgba(5, 9, 18, 0.0)');
-  grad.addColorStop(0.55, `rgba(5, 9, 18, ${dimStrength * 0.65})`);
-  grad.addColorStop(1, `rgba(5, 9, 18, ${dimStrength * 1.15})`);
+  grad.addColorStop(0.55, `rgba(5, 9, 18, ${dimStrength * 0.68})`);
+  grad.addColorStop(1, `rgba(5, 9, 18, ${dimStrength * 1.18})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle colored halo glow on the ground around active feature
-  const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(120, innerR * 1.4));
-  halo.addColorStop(0, hexToRgba(activeLayer.color, 0.22 * openK));
+  const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(130, innerR * 1.45));
+  halo.addColorStop(0, hexToRgba(activeLayer.color, 0.24 * openK));
   halo.addColorStop(1, hexToRgba(activeLayer.color, 0));
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, W, H);
 }
 
-function drawGlassTag(cx, cy, text, accentColor, fontSize = 24, isActive = true) {
+/* After Effects style Architectural Leader-Line Callout Card */
+function drawCalloutCard(anchorX, anchorY, title, sub, accentColor, isActive = true, elapsed = 99) {
   ctx.save();
-  const fs = isActive ? Math.round(fontSize * 1.08) : fontSize;
+  const appear = easeOutCubic(clamp(elapsed / 0.42, 0, 1));
+  const fs = isActive ? 27 : 23;
   ctx.font = `800 ${fs}px "Be Vietnam Pro", sans-serif`;
-  const padX = 20, padY = 12;
-  const tw = ctx.measureText(text).width;
-  const bw = Math.min(W - EDGE_PAD * 2, tw + padX * 2);
-  const bh = fs + padY * 2;
-  const bx = clamp(cx - bw / 2, EDGE_PAD, W - bw - EDGE_PAD);
-  const by = clamp(cy - bh / 2, EDGE_PAD, H - bh - EDGE_PAD);
-  const drawCx = bx + bw / 2;
-  const drawCy = by + bh / 2;
+  const w1 = ctx.measureText(title).width;
+  let w2 = 0;
+  if (sub) {
+    ctx.font = `600 ${Math.round(fs * 0.72)}px "Be Vietnam Pro", sans-serif`;
+    w2 = ctx.measureText(sub).width;
+  }
 
-  ctx.shadowColor = isActive ? (accentColor || '#00e5ff') : 'rgba(0,0,0,0.5)';
-  ctx.shadowBlur = isActive ? 24 : 12;
-  ctx.shadowOffsetY = isActive ? 0 : 4;
-  drawRoundedRect(ctx, bx, by, bw, bh, bh / 2);
-  ctx.fillStyle = isActive ? 'rgba(9, 14, 26, 0.94)' : 'rgba(11, 15, 25, 0.72)';
-  ctx.fill();
+  const padX = 22, padY = 12;
+  const bw = Math.min(W - EDGE_PAD * 2, Math.max(w1, w2) + padX * 2);
+  const bh = sub ? (fs * 1.9 + padY * 2) : (fs + padY * 2);
 
-  ctx.shadowBlur = 0;
+  // Pick smart side (left/right) so leader line stays clean inside canvas
+  const goRight = anchorX < W * 0.52;
+  const elbowX = anchorX + (goRight ? 42 : -42) * appear;
+  const elbowY = anchorY - 56 * appear;
+  const shelfX = elbowX + (goRight ? 28 : -28) * appear;
+
+  // Draw glowing angled leader line
+  ctx.beginPath();
+  ctx.moveTo(anchorX, anchorY);
+  ctx.lineTo(elbowX, elbowY);
+  ctx.lineTo(shelfX, elbowY);
   ctx.strokeStyle = accentColor || '#00e5ff';
-  ctx.lineWidth = isActive ? 4 : 2.5;
+  ctx.lineWidth = isActive ? 3.5 : 2;
+  ctx.shadowColor = accentColor || '#00e5ff';
+  ctx.shadowBlur = isActive ? 14 : 4;
   ctx.stroke();
 
+  // Anchor dot
+  ctx.beginPath();
+  ctx.arc(anchorX, anchorY, 6, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
+  ctx.fill();
+
+  // Glass card clamped strictly inside canvas
+  let bx = goRight ? shelfX : (shelfX - bw);
+  let by = elbowY - bh / 2;
+  bx = clamp(bx, EDGE_PAD, W - bw - EDGE_PAD);
+  by = clamp(by, EDGE_PAD, H - bh - EDGE_PAD);
+
+  ctx.globalAlpha = appear * (isActive ? 1.0 : 0.85);
+  ctx.shadowColor = isActive ? hexToRgba(accentColor, 0.55) : 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = isActive ? 22 : 10;
+  drawRoundedRect(ctx, bx, by, bw, bh, 14);
+  ctx.fillStyle = isActive ? 'rgba(9, 14, 26, 0.94)' : 'rgba(11, 15, 25, 0.78)';
+  ctx.fill();
+
+  // Crisp left accent bar inside card
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = hexToRgba(accentColor, isActive ? 0.95 : 0.55);
+  ctx.lineWidth = isActive ? 3 : 2;
+  ctx.stroke();
+
+  ctx.fillStyle = accentColor || '#00e5ff';
+  drawRoundedRect(ctx, bx + 4, by + 8, 6, bh - 16, 3);
+  ctx.fill();
+
+  // Text
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, drawCx, drawCy + 1, bw - 24);
+  ctx.font = `800 ${fs}px "Be Vietnam Pro", sans-serif`;
+  ctx.fillStyle = '#ffffff';
+  const textX = bx + 20;
+  const mainY = sub ? (by + bh * 0.36) : (by + bh / 2 + 1);
+  ctx.fillText(title, textX, mainY, bw - 30);
+
+  if (sub) {
+    ctx.font = `600 ${Math.round(fs * 0.72)}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillStyle = accentColor || '#fbbf24';
+    ctx.fillText(sub, textX, by + bh * 0.72, bw - 30);
+  }
   ctx.restore();
 }
 
 function drawShockwavesAndSparks(cx, cy, color, t, elapsed) {
-  // Dual expanding shockwaves
   for (let k = 0; k < 2; k++) {
     const phase = ((t * 1.15 + k * 0.5) % 1);
-    const r = 24 + phase * 110;
+    const r = 24 + phase * 112;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.strokeStyle = color;
-    ctx.globalAlpha = (1 - phase) * 0.75;
+    ctx.globalAlpha = (1 - phase) * 0.78;
     ctx.lineWidth = 5 * (1 - phase) + 1.5;
     ctx.shadowColor = color;
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = 16;
     ctx.stroke();
     ctx.restore();
   }
-  // Burst sparks during first 1.1s
   if (elapsed < 1.1) {
     const p = elapsed / 1.1;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + p * 0.5;
-      const dist = 24 + easeOutCubic(p) * 95;
+      const dist = 24 + easeOutCubic(p) * 98;
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, 5 * (1 - p), 0, Math.PI * 2);
@@ -583,7 +639,7 @@ function renderLayer(l, t, activeLayer) {
   if (isLive && t < l.startTime) return;
 
   const isActive = !activeLayer || activeLayer.id === l.id;
-  const dimFactor = (isLive || state.spotlightEnabled) && activeLayer && !isActive ? 0.36 : 1.0;
+  const dimFactor = (isLive || state.spotlightEnabled) && activeLayer && !isActive ? 0.34 : 1.0;
   const elapsed = isLive ? Math.max(0, t - l.startTime) : 99;
   const prog = clamp(elapsed / 1.15, 0, 1);
   const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
@@ -597,11 +653,11 @@ function renderLayer(l, t, activeLayer) {
     pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
     ctx.closePath();
 
-    ctx.fillStyle = hexToRgba(l.color, prog * (isActive ? (0.34 + pulse * 0.16) : 0.18));
+    ctx.fillStyle = hexToRgba(l.color, prog * (isActive ? (0.35 + pulse * 0.16) : 0.18));
     ctx.fill();
 
     ctx.shadowColor = l.color;
-    ctx.shadowBlur = isActive ? 34 : 10;
+    ctx.shadowBlur = isActive ? 36 : 10;
     ctx.strokeStyle = l.color;
     ctx.lineWidth = (l.size || 10) * (isActive ? 1.25 : 0.9);
     ctx.lineJoin = 'round';
@@ -615,7 +671,7 @@ function renderLayer(l, t, activeLayer) {
     const c = getLayerCenter(l);
     const cx = c.x * W, cy = c.y * H;
     if (isActive) drawShockwavesAndSparks(cx, cy, l.color, t, elapsed);
-    if (l.label) drawGlassTag(cx, cy - 42, '📌 ' + l.label, l.color, 26, isActive);
+    if (l.label) drawCalloutCard(cx, cy, '📌 ' + l.label, l.sub || '', l.color, isActive, elapsed);
   }
 
   else if (l.type === 'road' && l.points.length >= 2) {
@@ -659,12 +715,11 @@ function renderLayer(l, t, activeLayer) {
     const head = buildPath();
     ctx.stroke();
 
-    // Animated flowing energy dashes along road when active
     if (isActive) {
       ctx.save();
       ctx.shadowBlur = 0;
-      ctx.setLineDash([28, 36]);
-      ctx.lineDashOffset = -t * 140;
+      ctx.setLineDash([28, 34]);
+      ctx.lineDashOffset = -t * 145;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(5, (l.size || 14) * 0.48);
       buildPath();
@@ -683,14 +738,13 @@ function renderLayer(l, t, activeLayer) {
 
     if (l.label && prog > 0.25) {
       const mid = pts[Math.floor(pts.length / 2)];
-      drawGlassTag(mid.x, mid.y - 38, l.label, l.color, 25, isActive);
+      drawCalloutCard(mid.x, mid.y, '🛣️ ' + l.label, l.sub || '', l.color, isActive, elapsed);
     }
   }
 
   else if (l.type === 'radar' && l.points.length >= 1) {
-    const cx = l.points[0].x * W;
-    const cy = l.points[0].y * H;
-    const maxR = (l.radius || 0.26) * W * easeOutCubic(prog);
+    const cx = l.points[0].x * W, cy = l.points[0].y * H;
+    const maxR = (l.radius || 0.27) * W * easeOutCubic(prog);
 
     const rg = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(12, maxR));
     rg.addColorStop(0, hexToRgba(l.color, 0.04));
@@ -701,7 +755,6 @@ function renderLayer(l, t, activeLayer) {
     ctx.fillStyle = rg;
     ctx.fill();
 
-    // Inner concentric ring
     ctx.beginPath();
     ctx.arc(cx, cy, maxR * 0.55, 0, Math.PI * 2);
     ctx.strokeStyle = hexToRgba(l.color, 0.35);
@@ -736,13 +789,12 @@ function renderLayer(l, t, activeLayer) {
     }
 
     if (l.label && prog > 0.35) {
-      drawGlassTag(cx, cy - maxR - 30, '📡 ' + l.label, l.color, 25, isActive);
+      drawCalloutCard(cx, cy - maxR, '📡 ' + l.label, l.sub || '', l.color, isActive, elapsed);
     }
   }
 
   else if (l.type === 'poi' && l.points.length >= 1) {
-    const px = l.points[0].x * W;
-    const py = l.points[0].y * H;
+    const px = l.points[0].x * W, py = l.points[0].y * H;
     const sc = easeOutBack(clamp(elapsed / 0.45, 0, 1)) * (isActive ? 1.15 : 0.92);
 
     if (isActive) drawShockwavesAndSparks(px, py, l.color, t, elapsed);
@@ -750,7 +802,6 @@ function renderLayer(l, t, activeLayer) {
     ctx.save();
     ctx.translate(px, py);
     ctx.scale(sc, sc);
-
     ctx.beginPath();
     ctx.arc(0, 0, 28, 0, Math.PI * 2);
     ctx.fillStyle = '#09101f';
@@ -769,7 +820,7 @@ function renderLayer(l, t, activeLayer) {
     ctx.restore();
 
     if (l.label) {
-      drawGlassTag(px, py - 62, l.label, l.color, 25, isActive);
+      drawCalloutCard(px, py - 24, l.label, l.sub || '', l.color, isActive, elapsed);
     }
   }
 
@@ -809,15 +860,196 @@ function renderLayer(l, t, activeLayer) {
     if (isActive && prog > 0.85) drawShockwavesAndSparks(p1.x, p1.y, l.color, t, Math.max(0, elapsed - 0.8));
 
     if (l.label && prog > 0.35) {
-      const mx = (p0.x + p1.x) * 0.5;
-      const my = (p0.y + p1.y) * 0.5;
-      drawGlassTag(mx, my - 38, l.label, l.color, 26, isActive);
+      const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5;
+      drawCalloutCard(mx, my, '➡️ ' + l.label, l.sub || '', l.color, isActive, elapsed);
     }
   }
   ctx.restore();
 }
 
-/* TIMED & EDGE-CLAMPED BADGES (Fade/Slide smoothly, never clutter at 00:00!) */
+/* Minimalist Flycam HUD (Top thin progress line + subtle rotating Compass) */
+function renderFlycamHud(t, cam) {
+  if (!state.hudEnabled) return;
+  const pct = clamp(t / Math.max(0.1, state.totalDuration), 0, 1);
+
+  ctx.save();
+  // Top thin progress bar
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(0, 0, W, 6);
+  const grad = ctx.createLinearGradient(0, 0, W * pct, 0);
+  grad.addColorStop(0, '#f59e0b');
+  grad.addColorStop(1, '#00e5ff');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W * pct, 6);
+
+  // Subtle North Compass at top-right (inside safe margin)
+  const cx = W - 78, cy = 110;
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  ctx.arc(0, 0, 32, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8, 12, 22, 0.62)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.rotate(((cam.angle || 0) * Math.PI) / 180);
+  // North red needle
+  ctx.beginPath();
+  ctx.moveTo(0, -20); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath();
+  ctx.fillStyle = '#ef4444';
+  ctx.fill();
+  // South white needle
+  ctx.beginPath();
+  ctx.moveTo(0, 20); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.fill();
+
+  ctx.font = '800 13px "Be Vietnam Pro", sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', 0, -23);
+  ctx.restore();
+}
+
+/* ==========================================================================
+   CINEMATIC FINALE END-CARD (Real Photo Ken Burns + 3-Stat Bar + Shimmer CTA)
+   ========================================================================== */
+function renderCinematicFinale(t) {
+  if (!state.finaleEnabled) return;
+  const fStart = getFinaleStartSec();
+  if (t < fStart) return;
+
+  const elapsed = t - fStart;
+  const dur = Math.max(1.5, state.totalDuration - fStart);
+  const fade = easeOutCubic(clamp(elapsed / 0.55, 0, 1));
+  const kbZoom = 1.0 + clamp(elapsed / dur, 0, 1) * 0.12;
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+
+  // 1. Background: Real Land/Sổ Đỏ Photo with Ken Burns Zoom OR Deep Frosted Map Scrim
+  if (state.finalePhoto) {
+    drawCoverImage(state.finalePhoto, ctx, kbZoom);
+    // Rich cinema gradient scrim so typography pops effortlessly
+    const scrim = ctx.createLinearGradient(0, 0, 0, H);
+    scrim.addColorStop(0, 'rgba(6, 10, 20, 0.72)');
+    scrim.addColorStop(0.45, 'rgba(6, 10, 20, 0.35)');
+    scrim.addColorStop(0.75, 'rgba(6, 10, 20, 0.85)');
+    scrim.addColorStop(1, 'rgba(6, 10, 20, 0.96)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    // Deep cinematic radial blur overlay over the map
+    const scrim = ctx.createRadialGradient(W / 2, H * 0.45, 80, W / 2, H * 0.45, H * 0.7);
+    scrim.addColorStop(0, 'rgba(8, 13, 25, 0.76)');
+    scrim.addColorStop(1, 'rgba(4, 7, 15, 0.95)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // 2. Decorative Gold Accent Line + Title (inside Safe Zone)
+  const titleSlide = (1 - easeOutCubic(clamp(elapsed / 0.55, 0, 1))) * 36;
+  const titleY = H * 0.36 + titleSlide;
+
+  ctx.fillStyle = '#f59e0b';
+  drawRoundedRect(ctx, W / 2 - 70, titleY - 76, 140, 8, 4);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 48px "Be Vietnam Pro", sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = 'rgba(0,0,0,0.75)';
+  ctx.shadowBlur = 20;
+  ctx.fillText(state.finaleTitle || 'ĐẤT NỀN ĐẦU TƯ', W / 2, titleY, W - 96);
+  ctx.shadowBlur = 0;
+
+  // 3. Staggered 3-Stat Spec Cards
+  const stats = [
+    { lbl: 'DIỆN TÍCH', val: state.finaleStat1, col: '#f59e0b' },
+    { lbl: 'PHÁP LÝ', val: state.finaleStat2, col: '#00e5ff' },
+    { lbl: 'MỨC GIÁ', val: state.finaleStat3, col: '#10b981' }
+  ];
+  const cardW = 304, cardH = 152, gap = 24;
+  const totalW = cardW * 3 + gap * 2;
+  const startX = (W - totalW) / 2;
+  const cardsY = H * 0.46;
+
+  stats.forEach((st, idx) => {
+    const stProg = easeOutBack(clamp((elapsed - 0.18 - idx * 0.14) / 0.48, 0, 1));
+    if (stProg <= 0.01) return;
+    const x = startX + idx * (cardW + gap);
+    const y = cardsY;
+
+    ctx.save();
+    ctx.translate(x + cardW / 2, y + cardH / 2);
+    ctx.scale(stProg, stProg);
+    ctx.translate(-(x + cardW / 2), -(y + cardH / 2));
+
+    drawRoundedRect(ctx, x, y, cardW, cardH, 22);
+    ctx.fillStyle = 'rgba(13, 20, 36, 0.88)';
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(st.col, 0.85);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.font = '700 20px "Be Vietnam Pro", sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(st.lbl, x + cardW / 2, y + 46);
+
+    ctx.font = '900 36px "Be Vietnam Pro", sans-serif';
+    ctx.fillStyle = st.col;
+    ctx.fillText(st.val || '—', x + cardW / 2, y + 102, cardW - 28);
+    ctx.restore();
+  });
+
+  // 4. Shimmering Glowing CTA Pill (above TikTok bottom caption Safe Zone!)
+  const ctaProg = easeOutBack(clamp((elapsed - 0.55) / 0.5, 0, 1));
+  if (ctaProg > 0.01) {
+    const ctaW = W - 110, ctaH = 114;
+    const ctaX = (W - ctaW) / 2, ctaY = H * 0.65;
+
+    ctx.save();
+    ctx.translate(W / 2, ctaY + ctaH / 2);
+    ctx.scale(ctaProg, ctaProg);
+    ctx.translate(-W / 2, -(ctaY + ctaH / 2));
+
+    // Outer glow
+    ctx.shadowColor = '#f59e0b';
+    ctx.shadowBlur = 32;
+    drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, 57);
+    const btnGrad = ctx.createLinearGradient(ctaX, ctaY, ctaX + ctaW, ctaY + ctaH);
+    btnGrad.addColorStop(0, '#f59e0b');
+    btnGrad.addColorStop(1, '#fb7185');
+    ctx.fillStyle = btnGrad;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Animated diagonal light shimmer sweep across button
+    ctx.save();
+    drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, 57);
+    ctx.clip();
+    const sweepPos = ((elapsed * 0.75) % 1.4) - 0.2;
+    const sx = ctaX + sweepPos * ctaW;
+    const shGrad = ctx.createLinearGradient(sx - 90, ctaY, sx + 90, ctaY + ctaH);
+    shGrad.addColorStop(0, 'rgba(255,255,255,0)');
+    shGrad.addColorStop(0.5, 'rgba(255,255,255,0.45)');
+    shGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = shGrad;
+    ctx.fillRect(ctaX, ctaY, ctaW, ctaH);
+    ctx.restore();
+
+    ctx.font = '900 34px "Be Vietnam Pro", sans-serif';
+    ctx.fillStyle = '#090d16';
+    ctx.fillText(state.finaleCta || 'NHẮN "VỊ TRÍ" NHẬN SỔ', W / 2, ctaY + ctaH / 2 + 2, ctaW - 56);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* TIMED & EDGE-CLAMPED BADGES */
 function getBadgeBox(b) {
   const fs = b.fontSize || 32;
   ctx.save();
@@ -839,23 +1071,23 @@ function getBadgeBox(b) {
   let y = b.y * H - bh / 2;
   x = clamp(x, EDGE_PAD, W - bw - EDGE_PAD);
   y = clamp(y, EDGE_PAD, H - bh - EDGE_PAD);
-
   return { x, y, w: bw, h: bh, cx: x + bw / 2, cy: y + bh / 2 };
 }
 
 function renderBadges(t) {
   const isLive = state.isPlaying || state.isExporting;
+  if (isLive && state.finaleEnabled && t >= getFinaleStartSec()) return;
+
   state.badges.forEach(b => {
     const st = typeof b.startTime === 'number' ? b.startTime : 0;
     const en = typeof b.endTime === 'number' ? b.endTime : state.totalDuration;
-    let alpha = 1;
-    let slideY = 0;
+    let alpha = 1, slideY = 0;
     if (isLive) {
       if (t < st || t > en) return;
       const fadeIn = clamp((t - st) / 0.35, 0, 1);
       const fadeOut = clamp((en - t) / 0.35, 0, 1);
       alpha = Math.min(fadeIn, fadeOut);
-      slideY = (1 - easeOutCubic(fadeIn)) * 22;
+      slideY = (1 - easeOutCubic(fadeIn)) * 20;
     }
 
     const box = getBadgeBox(b);
@@ -867,7 +1099,7 @@ function renderBadges(t) {
     ctx.shadowBlur = 22;
     ctx.shadowOffsetY = 8;
 
-    drawRoundedRect(ctx, box.x, box.y, box.w, box.h, 22);
+    drawRoundedRect(ctx, box.x, box.y, box.w, box.h, 20);
     ctx.fillStyle = `rgba(10, 14, 24, ${b.bgAlpha ?? 0.85})`;
     ctx.fill();
 
@@ -952,6 +1184,7 @@ function renderFrameAtTime(t) {
   if (!inEarthIntro && !state.mapImage) {
     drawEmptyPlaceholder();
     renderBadges(t);
+    renderCinematicFinale(t);
     renderSafeZone();
     return;
   }
@@ -974,10 +1207,7 @@ function renderFrameAtTime(t) {
   }
 
   if (!inEarthIntro) {
-    // Dynamic Spotlight Scrim (darkens map around non-focused areas)
     renderSpotlightScrim(activeLayer, t);
-
-    // Draw inactive layers first, then active layer on top so Spotlight pops!
     state.layers.forEach(l => {
       if (!activeLayer || l.id !== activeLayer.id) renderLayer(l, t, activeLayer);
     });
@@ -986,14 +1216,15 @@ function renderFrameAtTime(t) {
   }
   ctx.restore();
 
-  // Subtle cinematic edge vignette
   const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.36, W / 2, H / 2, H * 0.65);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
   vig.addColorStop(1, 'rgba(0,0,0,0.40)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
+  renderFlycamHud(t, cam);
   renderBadges(t);
+  renderCinematicFinale(t);
   renderSafeZone();
 }
 
@@ -1051,7 +1282,7 @@ canvas.addEventListener('pointerdown', evt => {
 
   if (state.tool === 'poi') {
     if (inQueue) {
-      addNewLayer({ type: 'poi', label: qStep.label, icon: qStep.icon, color: qStep.color, size: qStep.size, cameraZoom: qStep.zoom, voice: qStep.voice, points: [pt] });
+      addNewLayer({ type: 'poi', label: qStep.label, sub: qStep.sub, icon: qStep.icon, color: qStep.color, size: qStep.size, cameraZoom: qStep.zoom, voice: qStep.voice, points: [pt] });
       advanceQueueStep();
     } else {
       openLayerModal({ type: 'poi', color: '#34d399', size: 14, cameraZoom: 1.55, points: [pt] }, false);
@@ -1060,7 +1291,7 @@ canvas.addEventListener('pointerdown', evt => {
   }
   if (state.tool === 'radar') {
     if (inQueue) {
-      addNewLayer({ type: 'radar', label: qStep.label, color: qStep.color, size: qStep.size, cameraZoom: 1.05, voice: qStep.voice, points: [pt], radius: 0.27 });
+      addNewLayer({ type: 'radar', label: qStep.label, sub: qStep.sub, color: qStep.color, size: qStep.size, cameraZoom: 1.05, voice: qStep.voice, points: [pt], radius: 0.27 });
       advanceQueueStep();
     } else {
       openLayerModal({ type: 'radar', color: '#fbbf24', size: 18, cameraZoom: 1.05, points: [pt], radius: 0.27 }, false);
@@ -1109,12 +1340,13 @@ canvas.addEventListener('pointerup', () => {
 
 function addNewLayer(partial) {
   const baseStart = state.layers.length
-    ? Math.min(state.totalDuration - 2, Math.max(...state.layers.map(l => l.startTime)) + 2.5)
+    ? Math.min(getFinaleStartSec() - 1.5, Math.max(...state.layers.map(l => l.startTime)) + 2.2)
     : Math.max(0.4, state.earthIntroDur || 0.4);
   const layer = {
     id: uid(),
-    startTime: parseFloat(baseStart.toFixed(2)),
+    startTime: parseFloat(Math.max(0.3, baseStart).toFixed(2)),
     duration: 3.0,
+    sub: '',
     voice: '',
     ...partial
   };
@@ -1127,10 +1359,7 @@ function addNewLayer(partial) {
 
 function finishDraftLayer() {
   const minPts = state.tool === 'plot' ? 3 : 2;
-  if (state.draftPoints.length < minPts) {
-    showToast(`Cần ít nhất ${minPts} điểm!`);
-    return;
-  }
+  if (state.draftPoints.length < minPts) { showToast(`Cần ít nhất ${minPts} điểm!`); return; }
   const ptsCopy = [...state.draftPoints];
   state.draftPoints = [];
   updateDrawBar();
@@ -1139,13 +1368,8 @@ function finishDraftLayer() {
   if (inQueue) {
     const qStep = state.stepQueue[state.queueIndex];
     addNewLayer({
-      type: state.tool,
-      label: qStep.label,
-      color: qStep.color,
-      size: qStep.size,
-      cameraZoom: qStep.zoom,
-      voice: qStep.voice,
-      points: ptsCopy
+      type: state.tool, label: qStep.label, sub: qStep.sub, color: qStep.color,
+      size: qStep.size, cameraZoom: qStep.zoom, voice: qStep.voice, points: ptsCopy
     });
     advanceQueueStep();
   } else {
@@ -1167,10 +1391,7 @@ function updateDrawBar() {
     arrow: 'Chạm điểm đầu → điểm đích (2 điểm)'
   };
   if (state.tool === 'select') hint.classList.add('hidden');
-  else {
-    hint.textContent = hints[state.tool];
-    hint.classList.remove('hidden');
-  }
+  else { hint.textContent = hints[state.tool]; hint.classList.remove('hidden'); }
   if (state.draftPoints.length > 0) {
     bar.classList.remove('hidden');
     txt.textContent = `Đã chấm ${state.draftPoints.length} điểm`;
@@ -1180,7 +1401,7 @@ function updateDrawBar() {
 }
 
 /* ==========================================================================
-   UI LISTS: LAYERS & TIMED BADGES
+   UI LISTS
    ========================================================================== */
 function refreshLayerList() {
   const wrap = document.getElementById('layerList');
@@ -1259,7 +1480,7 @@ function refreshBadgeList() {
 }
 
 /* ==========================================================================
-   GEMINI API AUDIO SYNC (Listens to MP3 -> Aligns exact startTime per layer!)
+   GEMINI 3.5 AI AUDIO SYNC (Auto-Fallback + Semantic Out-of-Order Matching!)
    ========================================================================== */
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -1273,29 +1494,23 @@ function fileToBase64(file) {
 async function runGeminiAudioSync() {
   const statusEl = document.getElementById('aiSyncStatus');
   const btn = document.getElementById('btnAiAudioSync');
+  const modEl = document.getElementById('geminiModelSelect');
   const apiKey = document.getElementById('geminiApiKeyInput').value.trim();
-  const chosenModel = document.getElementById('geminiModelSelect').value;
+  const chosenModel = modEl.value;
 
-  if (!apiKey) {
-    statusEl.innerHTML = '⚠️ Vui lòng nhập <b>Gemini API Key</b> trước.';
-    showToast('Chưa nhập Gemini API Key!');
-    return;
-  }
+  if (!apiKey) { statusEl.innerHTML = '⚠️ Vui lòng nhập <b>Gemini API Key</b> trước.'; return; }
   localStorage.setItem('bds_gemini_key', apiKey);
-
   if (!state.audioFileRaw || !state.audioBuffer) {
-    statusEl.innerHTML = '⚠️ Hãy nạp file giọng đọc (.mp3/.wav) ở phía trên trước.';
-    showToast('Chưa nạp file giọng đọc!');
+    statusEl.innerHTML = '⚠️ Hãy nạp file giọng đọc (.mp3/.wav) ở Tab 1 trước.';
     return;
   }
   if (!state.layers.length) {
-    statusEl.innerHTML = '⚠️ Hãy vẽ hoặc nạp ít nhất 1 điểm/đường trên bản đồ trước.';
-    showToast('Chưa có lớp vẽ nào!');
+    statusEl.innerHTML = '⚠️ Hãy vẽ ít nhất 1 điểm/đường trên bản đồ trước.';
     return;
   }
 
   btn.disabled = true;
-  statusEl.innerHTML = '⏳ Đang gửi file giọng đọc cho Gemini AI nghe & bắt chính xác mốc giây từng điểm...';
+  statusEl.innerHTML = `⏳ Đang gọi <b>${chosenModel}</b> nghe giọng & tự khớp mọi tiện ích...`;
 
   try {
     const b64 = await fileToBase64(state.audioFileRaw);
@@ -1309,70 +1524,93 @@ async function runGeminiAudioSync() {
       index: i,
       type: l.type,
       label: l.label,
+      sub: l.sub || '',
       expectedVoice: l.voice || l.label
     }));
 
     const prompt = `Listen carefully to this Vietnamese real-estate voiceover audio (original audio length: ${rawDur.toFixed(2)}s).
-Find the EXACT timestamp (in seconds of the ORIGINAL audio file, from 0.0 to ${rawDur.toFixed(2)}) when the speaker STARTS mentioning each of these ${outline.length} map landmarks/features in order:
+Find the EXACT timestamp (in seconds of the ORIGINAL audio file, from 0.0 to ${rawDur.toFixed(2)}) when the narrator mentions each of these ${outline.length} map features/POIs.
+NOTE: The user may have drawn extra POIs (like Chợ, Trường học, Bệnh viện...) out of order — match each item strictly by WHAT the narrator is saying at that exact second, NOT by array index order!
+Also identify "finaleStartSec": the timestamp when the narrator starts the closing CTA / price summary (usually the last 3-5 seconds).
 
+Map features:
 ${JSON.stringify(outline)}
 
-Return ONLY a valid JSON array (no markdown fences) with EXACTLY ${outline.length} objects:
-[
-  { "index": 0, "audioStartSec": 0.4 }
-]
-Rules:
-- "audioStartSec" MUST be strictly increasing (step i+1 >= step i + 0.8s) and match the exact spoken moment in the original audio.
-- Step 0 starts right when the narrator starts describing the first feature (usually 0.2s - 1.5s).`;
+Return ONLY a valid JSON object (no markdown fences):
+{
+  "items": [ { "index": 0, "audioStartSec": 0.5 } ],
+  "finaleStartSec": ${Math.max(2, rawDur - 4.0).toFixed(1)}
+}`;
 
     const payloadBody = JSON.stringify({
       contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
       generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
     });
 
-    const candidates = [chosenModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+    const candidates = [chosenModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash']
       .filter((v, idx, arr) => v && arr.indexOf(v) === idx);
 
     let data = null;
     let lastErr = '';
     for (let i = 0; i < candidates.length; i++) {
       const m = candidates[i];
+      if (i > 0) statusEl.innerHTML = `⏳ Tự chuyển sang <b>${m}</b>...`;
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadBody });
       if (resp.ok) {
         data = await resp.json();
+        if (modEl.value !== m) {
+          if (![...modEl.options].some(o => o.value === m)) {
+            const opt = document.createElement('option');
+            opt.value = m; opt.textContent = m;
+            modEl.appendChild(opt);
+          }
+          modEl.value = m;
+        }
         break;
       }
       const errTxt = await resp.text();
       lastErr = `HTTP ${resp.status}: ${errTxt.slice(0, 180)}`;
+      const sug = errTxt.match(/models\/(gemini-[a-zA-Z0-9._-]+)/);
+      if (resp.status === 404 && sug && sug[1] && !candidates.includes(sug[1])) candidates.splice(i + 1, 0, sug[1]);
       if (resp.status !== 404) break;
     }
 
-    if (!data) throw new Error(lastErr || 'Không kết nối được Gemini API.');
+    if (!data) throw new Error(lastErr || 'Không gọi được model Gemini phù hợp.');
     const rawText = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text) || '';
     const parsed = JSON.parse(rawText.replace(/```json|```/g, '').trim());
-    if (!Array.isArray(parsed) || !parsed.length) throw new Error('AI không trả về mảng mốc giây.');
+    const items = Array.isArray(parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
+    if (!items.length) throw new Error('AI không trả về danh sách mốc giây.');
 
-    parsed.forEach(item => {
+    items.forEach(item => {
       const idx = parseInt(item.index, 10);
       if (!isNaN(idx) && state.layers[idx]) {
         const scaled = (parseFloat(item.audioStartSec) || 0) / speed;
-        const clamped = clamp(Math.max(introOffset + 0.1, scaled), 0.1, Math.max(1, effDur - 1.2));
+        const clamped = clamp(Math.max(introOffset + 0.1, scaled), 0.1, Math.max(1, effDur - 1.5));
         state.layers[idx].startTime = parseFloat(clamped.toFixed(2));
       }
     });
 
-    // Ensure strictly ascending order
+    // Sort layers chronologically by matched speech timestamp so UI & camera follow exact narration!
+    state.layers.sort((a, b) => a.startTime - b.startTime);
     for (let i = 1; i < state.layers.length; i++) {
-      if (state.layers[i].startTime <= state.layers[i - 1].startTime + 0.5) {
-        state.layers[i].startTime = parseFloat((state.layers[i - 1].startTime + 0.8).toFixed(2));
+      if (state.layers[i].startTime < state.layers[i - 1].startTime + 0.5) {
+        state.layers[i].startTime = parseFloat((state.layers[i - 1].startTime + 0.6).toFixed(2));
       }
+    }
+
+    // Update Finale duration if AI detected closing CTA moment
+    if (state.finaleEnabled && typeof parsed.finaleStartSec === 'number') {
+      const scaledFinaleStart = parsed.finaleStartSec / speed;
+      const calcDur = clamp(effDur - scaledFinaleStart, 2.5, 6.5);
+      state.finaleDuration = parseFloat(calcDur.toFixed(1));
+      document.getElementById('finaleDurInput').value = state.finaleDuration;
     }
 
     refreshLayerList();
     renderFrameAtTime(0);
-    statusEl.innerHTML = `✅ <b>AI đã khớp xong ${state.layers.length} điểm theo đúng giọng đọc!</b> Bấm <b>▶ Phát</b> kiểm tra ngay.`;
-    showToast('AI đã khớp camera & Spotlight theo giọng đọc!');
+    statusEl.innerHTML = `✅ <b>Đã khớp xong ${state.layers.length} điểm & cảnh Chốt Cuối bằng ${modEl.value}!</b> Bấm <b>▶ Phát</b> kiểm tra ngay.`;
+    showToast('AI đã khớp xong toàn bộ tiện ích & chốt cuối!');
   } catch (err) {
     statusEl.innerHTML = `⚠️ Lỗi AI Sync: ${escapeHtml(err.message || err)}`;
     showToast('Lỗi AI Sync: ' + (err.message || err));
@@ -1392,7 +1630,7 @@ function ensureAudioCtx() {
   return state.audioCtx;
 }
 
-function createSoftReverbNode(ac, duration = 0.72, decay = 2.6) {
+function createSoftReverbNode(ac, duration = 0.75, decay = 2.6) {
   const rate = ac.sampleRate;
   const len = Math.floor(rate * duration);
   const impulse = ac.createBuffer(2, len, rate);
@@ -1414,7 +1652,7 @@ function createSoftReverbNode(ac, duration = 0.72, decay = 2.6) {
 function buildSfxBus(ac, masterDest) {
   const dry = ac.createGain(); dry.gain.value = 0.85;
   const wet = ac.createGain(); wet.gain.value = 0.38;
-  const rev = createSoftReverbNode(ac, 0.75, 2.7);
+  const rev = createSoftReverbNode(ac, 0.78, 2.6);
   dry.connect(masterDest);
   rev.connect(wet);
   wet.connect(masterDest);
@@ -1469,13 +1707,13 @@ function addWarmChime(ac, dest, t, freqs, gainVal) {
   freqs.forEach((hz, idx) => {
     const osc = ac.createOscillator(), g = ac.createGain();
     osc.type = 'sine';
-    const start = t + idx * 0.045;
+    const start = t + idx * 0.055;
     osc.frequency.setValueAtTime(hz, start);
     g.gain.setValueAtTime(0.0005, start);
-    g.gain.linearRampToValueAtTime(gainVal * (idx === 0 ? 0.22 : 0.14), start + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0004, start + 0.42);
+    g.gain.linearRampToValueAtTime(gainVal * (idx === 0 ? 0.22 : 0.14), start + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0004, start + 0.55);
     osc.connect(g); g.connect(dest);
-    osc.start(start); osc.stop(start + 0.45);
+    osc.start(start); osc.stop(start + 0.58);
   });
 }
 
@@ -1484,20 +1722,20 @@ function scheduleOrganicSfx(ac, dest, reverbBus, time, type, vol) {
   const out = reverbBus || dest;
   const v = clamp(vol, 0, 1.4);
 
-  if (type === 'plot') {
-    // Deep cinematic focus lock-on: warm air whoosh + deep sub-bass impact
+  if (type === 'finale') {
+    addWarmAirSweep(ac, out, Math.max(0, time - 0.15), 0.5, 160, 880, 220, 1.1, 0.42 * v);
+    addCushionedThud(ac, dest, time, 110, 38, 0.4, 0.48 * v);
+    addWarmChime(ac, out, time + 0.06, [523.25, 659.25, 783.99, 1046.5], 0.42 * v);
+  } else if (type === 'plot') {
     addWarmAirSweep(ac, out, Math.max(0, time - 0.12), 0.36, 140, 680, 130, 1.1, 0.38 * v);
     addCushionedThud(ac, dest, time, 118, 36, 0.34, 0.46 * v);
   } else if (type === 'road' || type === 'arrow') {
-    // Smooth flycam directional whoosh + subtle soft shimmer
     addWarmAirSweep(ac, out, Math.max(0, time - 0.08), 0.48, 180, 1150, 260, 1.3, 0.44 * v);
     addCushionedThud(ac, dest, time, 88, 42, 0.22, 0.24 * v);
   } else if (type === 'radar') {
-    // Warm sonar sweep + low air breath
     addWarmAirSweep(ac, out, time, 0.55, 220, 920, 300, 1.6, 0.32 * v);
     addWarmChime(ac, out, time + 0.05, [392, 587.3], 0.38 * v);
   } else {
-    // POI: subtle air pan + warm resonant double chime (zero electronic beep!)
     addWarmAirSweep(ac, out, Math.max(0, time - 0.08), 0.26, 260, 980, 280, 1.4, 0.26 * v);
     addCushionedThud(ac, dest, time, 180, 82, 0.14, 0.22 * v);
     addWarmChime(ac, out, time + 0.02, [523.25, 659.25], 0.34 * v);
@@ -1512,8 +1750,8 @@ function testOrganicSfx() {
   const now = ac.currentTime + 0.05;
   scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now, 'plot', state.sfxVolume);
   scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now + 0.65, 'road', state.sfxVolume);
-  scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now + 1.35, 'poi', state.sfxVolume);
-  showToast('Đang phát thử SFX Điện ảnh (Sub-Bass + Whoosh + Chime vang)...');
+  scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now + 1.35, 'finale', state.sfxVolume);
+  showToast('Đang phát thử SFX Điện ảnh + Chime Chốt Cuối...');
 }
 
 async function renderMixedAudioOffline(totalDuration) {
@@ -1560,6 +1798,9 @@ async function renderMixedAudioOffline(totalDuration) {
     state.layers.forEach(l => {
       scheduleOrganicSfx(oac, master, sfxBus, l.startTime, l.type, state.sfxVolume);
     });
+    if (state.finaleEnabled) {
+      scheduleOrganicSfx(oac, master, sfxBus, getFinaleStartSec(), 'finale', state.sfxVolume);
+    }
   }
   return await oac.startRendering();
 }
@@ -1618,6 +1859,7 @@ function startPlayback(fromTapSync = false) {
   }
 
   let lastSfxTriggeredIdx = -1;
+  let finaleSfxTriggered = false;
   const sortedLayers = [...state.layers].sort((a, b) => a.startTime - b.startTime);
 
   const tick = () => {
@@ -1632,13 +1874,16 @@ function startPlayback(fromTapSync = false) {
     if (state.earthVideoEl && state.currentTime >= state.earthIntroDur && !state.earthVideoEl.paused) {
       state.earthVideoEl.pause();
     }
-    // Live SFX preview during playback
     if (state.sfxEnabled && ac && state.liveSfxBus) {
       for (let i = lastSfxTriggeredIdx + 1; i < sortedLayers.length; i++) {
         if (state.currentTime >= sortedLayers[i].startTime && sortedLayers[i].startTime >= state.playStartOffset) {
           scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, ac.currentTime, sortedLayers[i].type, state.sfxVolume);
           lastSfxTriggeredIdx = i;
         }
+      }
+      if (state.finaleEnabled && !finaleSfxTriggered && state.currentTime >= getFinaleStartSec() && getFinaleStartSec() >= state.playStartOffset) {
+        scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, ac.currentTime, 'finale', state.sfxVolume);
+        finaleSfxTriggered = true;
       }
     }
     document.getElementById('seekBar').value = state.currentTime;
@@ -1819,7 +2064,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v3.0_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.1_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -1860,7 +2105,6 @@ function captureEarthFreezeFrame() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Restore saved Gemini API key
   const savedKey = localStorage.getItem('bds_gemini_key');
   if (savedKey) document.getElementById('geminiApiKeyInput').value = savedKey;
 
@@ -1924,6 +2168,11 @@ document.addEventListener('DOMContentLoaded', () => {
     e.currentTarget.classList.toggle('active', state.showSafeZone);
     renderFrameAtTime(state.currentTime);
   };
+  document.getElementById('btnHudToggle').onclick = e => {
+    state.hudEnabled = !state.hudEnabled;
+    e.currentTarget.classList.toggle('active', state.hudEnabled);
+    renderFrameAtTime(state.currentTime);
+  };
   document.getElementById('btnPreviewMode').onclick = e => {
     state.spotlightEnabled = !state.spotlightEnabled;
     e.currentTarget.classList.toggle('active', state.spotlightEnabled);
@@ -1953,7 +2202,7 @@ document.addEventListener('DOMContentLoaded', () => {
     rng.max = Math.min(12, vid.duration || 10).toFixed(1);
     rng.value = state.earthIntroDur;
     document.getElementById('earthDurVal').textContent = state.earthIntroDur + 's';
-    document.getElementById('earthVideoLabel').textContent = '✅ ' + file.name;
+    document.getElementById('earthVideoLabel').textContent = '✅ ' + file.name.slice(0, 18);
     document.getElementById('earthVideoControls').classList.remove('hidden');
 
     await seekVideoExact(vid, state.earthIntroDur);
@@ -1978,7 +2227,7 @@ document.addEventListener('DOMContentLoaded', () => {
     state.earthVideoEl = null;
     state.earthIntroDur = 0;
     document.getElementById('earthVideoControls').classList.add('hidden');
-    document.getElementById('earthVideoLabel').textContent = '📂 Chọn video Google Earth (.mp4 / .mov)';
+    document.getElementById('earthVideoLabel').textContent = '🎬 Video Google Earth';
     renderFrameAtTime(state.currentTime);
   };
 
@@ -1989,7 +2238,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const img = new Image();
     img.onload = () => {
       state.mapImage = img;
-      document.getElementById('mapImageLabel').textContent = '✅ ' + file.name;
+      document.getElementById('mapImageLabel').textContent = '✅ ' + file.name.slice(0, 18);
       renderFrameAtTime(state.currentTime);
       showToast('Đã nạp ảnh bản đồ vệ tinh!');
     };
@@ -2006,7 +2255,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderFrameAtTime(state.currentTime);
   };
 
-  // Audio Upload (stores raw file for Gemini AI Audio Sync!)
+  // Voiceover Upload
   document.getElementById('inputAudioFile').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
@@ -2020,7 +2269,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('totalDurationInput').value = state.totalDuration;
       document.getElementById('seekBar').max = state.totalDuration;
       document.getElementById('audioFileLabel').textContent = `✅ ${file.name} (${effDur}s)`;
-      showToast(`Đã nạp giọng (${effDur}s) — Bấm 🤖 AI Nghe Giọng để khớp!`);
+      showToast(`Đã khóa thời lượng giọng đọc: ${effDur}s!`);
     } catch (err) {
       showToast('Không đọc được file âm thanh này!');
     }
@@ -2062,7 +2311,31 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('bgmVolRange').oninput = e => { state.bgmVolume = parseFloat(e.target.value); };
   document.getElementById('btnTestSfx').onclick = testOrganicSfx;
 
-  // Gemini AI Audio Sync
+  // Finale End-Card controls
+  document.getElementById('finaleEnableCheck').onchange = e => {
+    state.finaleEnabled = e.target.checked;
+    renderFrameAtTime(state.currentTime);
+  };
+  document.getElementById('inputFinalePhoto').onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      state.finalePhoto = img;
+      document.getElementById('finalePhotoLabel').textContent = '✅ Ảnh chốt: ' + file.name;
+      seekToTime(Math.min(state.totalDuration - 0.5, getFinaleStartSec() + 1.5));
+      showToast('Đã nạp ảnh thực tế cho cảnh Chốt Cuối!');
+    };
+    img.src = URL.createObjectURL(file);
+  };
+  document.getElementById('finaleDurInput').oninput = e => { state.finaleDuration = parseFloat(e.target.value) || 4.0; renderFrameAtTime(state.currentTime); };
+  document.getElementById('finaleTitleInput').oninput = e => { state.finaleTitle = e.target.value; renderFrameAtTime(state.currentTime); };
+  document.getElementById('finaleStat1').oninput = e => { state.finaleStat1 = e.target.value; renderFrameAtTime(state.currentTime); };
+  document.getElementById('finaleStat2').oninput = e => { state.finaleStat2 = e.target.value; renderFrameAtTime(state.currentTime); };
+  document.getElementById('finaleStat3').oninput = e => { state.finaleStat3 = e.target.value; renderFrameAtTime(state.currentTime); };
+  document.getElementById('finaleCtaInput').oninput = e => { state.finaleCta = e.target.value; renderFrameAtTime(state.currentTime); };
+
+  // Gemini AI Sync
   document.getElementById('btnAiAudioSync').onclick = runGeminiAudioSync;
 
   // Tap-to-Sync
@@ -2099,7 +2372,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const nb = {
       id: uid(), text: 'Thông tin nổi bật', sub: 'Kéo thả để đặt vị trí',
       x: 0.5, y: 0.25, fontSize: 30, bgAlpha: 0.85, accent: '#00e5ff',
-      startTime: 0, endTime: state.totalDuration
+      startTime: 0, endTime: Math.max(2, getFinaleStartSec() - 0.3)
     };
     state.badges.push(nb);
     state.selectedBadgeId = nb.id;
@@ -2109,6 +2382,5 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnExportMp4').onclick = exportMp41080p;
 
-  // Clean startup render (NO fake demo!)
   renderFrameAtTime(0);
 });

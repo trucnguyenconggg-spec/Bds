@@ -40,10 +40,10 @@ body {
   background: linear-gradient(135deg, var(--accent), var(--accent2));
   box-shadow: 0 0 12px var(--accent);
 }
-.brand h1 { font-size: 14px; font-weight: 800; letter-spacing: 0.2px; }
+.brand h1 { font-size: 13.5px; font-weight: 800; letter-spacing: 0.2px; }
 .brand .ver { color: var(--accent2); font-size: 11px; }
-.brand p { font-size: 10.5px; color: var(--muted); }
-.top-actions { display: flex; gap: 6px; }
+.brand p { font-size: 10px; color: var(--muted); }
+.top-actions { display: flex; gap: 5px; }
 
 .workspace {
   display: grid;
@@ -240,9 +240,9 @@ body {
   background: transparent;
   color: var(--muted);
   border: none;
-  padding: 8px 3px;
+  padding: 8px 2px;
   border-radius: 8px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   font-family: inherit;
@@ -259,7 +259,8 @@ body {
   padding: 12px;
 }
 .json-card { border-color: rgba(245, 158, 11, 0.35); }
-.ai-card { border-color: rgba(0, 229, 255, 0.4); background: linear-gradient(180deg, rgba(0,229,255,0.06), var(--panel)); }
+.ai-card { border-color: rgba(0, 229, 255, 0.42); background: linear-gradient(180deg, rgba(0,229,255,0.06), var(--panel)); }
+.finale-card { border-color: rgba(245, 158, 11, 0.45); background: linear-gradient(180deg, rgba(245,158,11,0.07), var(--panel)); }
 .card h3 { font-size: 13.5px; font-weight: 800; margin-bottom: 7px; color: #fff; }
 .hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .lbl { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
@@ -321,7 +322,7 @@ button { font-family: inherit; cursor: pointer; }
 .btn-chip {
   background: var(--card); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px;
-  padding: 5px 9px; font-size: 11px; font-weight: 700;
+  padding: 5px 8px; font-size: 10.5px; font-weight: 700;
 }
 .btn-chip.active { border-color: var(--accent2); color: var(--accent2); }
 .btn-primary {
@@ -386,7 +387,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .layer-list, .badge-list {
   display: flex; flex-direction: column; gap: 8px; margin-top: 8px;
-  max-height: 380px; overflow-y: auto;
+  max-height: 360px; overflow-y: auto;
 }
 .layer-item, .badge-item {
   background: var(--card);
@@ -404,10 +405,9 @@ button { font-family: inherit; cursor: pointer; }
 .sync-controls { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .badge-val { font-size: 12px; font-weight: 800; color: var(--accent); }
 
-/* MODAL FOR NAMING / EDITING POI & LAYERS */
 .modal-backdrop {
   position: fixed; inset: 0;
-  background: rgba(5, 8, 15, 0.82);
+  background: rgba(5, 8, 15, 0.84);
   display: flex; align-items: center; justify-content: center;
   z-index: 90;
   padding: 16px;
