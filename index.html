@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>BĐS Map Studio v2.1 — Video Đất Nền 1080p MP4</title>
+  <title>BĐS Map Studio v3.0 — AI Sync • Spotlight • MP4 1080p</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -15,18 +15,18 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1>BĐS Map Studio <span class="ver">v2.1</span></h1>
-        <p>JSON Kịch bản • Chấm điểm • Xuất MP4 1080×1920</p>
+        <h1>BĐS Map Studio <span class="ver">v3.0</span></h1>
+        <p>AI Khớp Thoại • Spotlight Điện Ảnh • MP4 1080×1920</p>
       </div>
     </div>
     <div class="top-actions">
       <button id="btnSafeZone" class="btn-chip" title="Bật/Tắt khung an toàn TikTok & Reels">📱 Safe Zone</button>
-      <button id="btnDemoReset" class="btn-chip">✨ Demo</button>
+      <button id="btnPreviewMode" class="btn-chip active" title="Bật/Tắt hiệu ứng Spotlight khi chỉnh">✨ Spotlight</button>
     </div>
   </header>
 
   <main class="workspace">
-    <!-- STAGE 9:16 (Compact on Mobile so Play/Tools/Tabs are immediately visible & scrollable) -->
+    <!-- STAGE 9:16 -->
     <section class="stage-col">
       <div class="stage-wrap">
         <div class="stage-frame" id="stageFrame">
@@ -85,8 +85,8 @@
     <section class="panel-col">
       <nav class="tabs" id="mainTabs">
         <button class="tab-btn active" data-tab="tabMap">1. Nền & Earth</button>
-        <button class="tab-btn" data-tab="tabDraw">2. JSON & Vẽ</button>
-        <button class="tab-btn" data-tab="tabSync">3. Thoại & Nhịp</button>
+        <button class="tab-btn" data-tab="tabDraw">2. JSON & Lớp</button>
+        <button class="tab-btn" data-tab="tabSync">3. Thoại & AI</button>
         <button class="tab-btn" data-tab="tabExport">4. Chữ & Xuất</button>
       </nav>
 
@@ -94,7 +94,7 @@
       <div class="tab-pane active" id="tabMap">
         <div class="card">
           <h3>🎬 Nạp Video Google Earth (Intro bay vào/ra)</h3>
-          <p class="hint">Quay màn hình Google Earth phóng từ xa vào lô đất (2–6 giây). Web sẽ chạy đoạn bay đó rồi <b>tự khóa khung cuối làm bản đồ nền</b> để nét vẽ không bao giờ bị trôi.</p>
+          <p class="hint">Quay màn hình app Google Earth (chế độ Clean) 2–6 giây. Web chạy đoạn bay rồi <b>tự khóa khung cuối làm bản đồ nền</b> để nét vẽ bám chặt 100%.</p>
           <label class="file-drop">
             <input type="file" id="inputEarthVideo" accept="video/*" />
             <span id="earthVideoLabel">📂 Chọn video Google Earth (.mp4 / .mov)</span>
@@ -106,111 +106,68 @@
             </div>
             <input type="range" id="earthIntroDur" min="0.5" max="10" step="0.1" value="3.0" />
             <div class="row-between mt-8">
-              <button id="btnCaptureFreeze" class="btn-accent btn-xs">📸 Khóa khung hình tại giây này</button>
+              <button id="btnCaptureFreeze" class="btn-accent btn-xs">📸 Khóa khung tại giây này</button>
               <button id="btnClearEarth" class="btn-danger btn-xs">✕ Bỏ video</button>
             </div>
           </div>
         </div>
 
         <div class="card">
-          <h3>🛰️ Hoặc nạp Ảnh Vệ Tinh / Sổ Đỏ tĩnh</h3>
-          <p class="hint">Nếu không dùng video Google Earth, nạp thẳng ảnh chụp vệ tinh sắc nét để vẽ đường & tiện ích.</p>
+          <h3>🛰️ Hoặc nạp Ảnh Vệ Tinh / Flycam tĩnh</h3>
           <label class="file-drop">
             <input type="file" id="inputMapImage" accept="image/*" />
             <span id="mapImageLabel">🖼️ Chọn ảnh bản đồ vệ tinh (.jpg / .png)</span>
           </label>
           <div class="grid-2 mt-8">
             <div>
-              <label class="lbl">Độ tối nền bản đồ</label>
-              <input type="range" id="mapDimRange" min="0" max="0.55" step="0.02" value="0.14" />
+              <label class="lbl">Độ tối nền khi Spotlight (<span id="spotDimVal">46%</span>)</label>
+              <input type="range" id="spotlightDimRange" min="0.1" max="0.72" step="0.02" value="0.46" />
             </div>
             <div>
-              <label class="lbl">Độ nét / Tương phản</label>
-              <input type="range" id="mapContrastRange" min="0.85" max="1.35" step="0.02" value="1.08" />
+              <label class="lbl">Độ nét / Tương phản bản đồ</label>
+              <input type="range" id="mapContrastRange" min="0.9" max="1.35" step="0.02" value="1.10" />
             </div>
           </div>
         </div>
       </div>
 
-      <!-- TAB 2: JSON SCRIPT LOADER + DRAWING SETTINGS & LAYERS -->
+      <!-- TAB 2: JSON SCRIPT LOADER & LAYERS -->
       <div class="tab-pane" id="tabDraw">
         <div class="card json-card">
           <div class="row-between">
-            <h3>⚡ Nạp JSON Kịch Bản (Tự tạo chữ & bước chấm)</h3>
-            <button id="btnLoadSampleJson" class="btn-ghost btn-xs">📋 Điền mẫu</button>
+            <h3>⚡ Nạp JSON Kịch Bản</h3>
+            <button id="btnClearJson" class="btn-ghost btn-xs">🧹 Xóa ô</button>
           </div>
-          <p class="hint">Dán JSON kịch bản vào ô dưới → bấm <b>Nạp JSON</b>. Web sẽ tự tạo sẵn thẻ chữ và dẫn bạn chấm từng bước lên bản đồ mà không cần gõ tay.</p>
-          <textarea id="jsonScriptInput" rows="6" placeholder='{"badges":[...], "steps":[...]}'></textarea>
+          <p class="hint">Dán JSON kịch bản (gồm <code>badges</code> và <code>steps</code>) → bấm <b>Nạp JSON</b> để tự tạo thẻ chữ và dẫn bạn chấm từng điểm.</p>
+          <textarea id="jsonScriptInput" rows="5" placeholder='Dán JSON kịch bản vào đây...'></textarea>
           <div class="grid-2 mt-8">
-            <button id="btnApplyJson" class="btn-primary btn-sm">⚡ Nạp JSON & Bắt đầu chấm</button>
+            <button id="btnApplyJson" class="btn-primary btn-sm">⚡ Nạp JSON & Chấm điểm</button>
             <button id="btnCopyVoiceText" class="btn-ghost btn-sm">🗣️ Copy lời thoại sạch</button>
           </div>
           <div id="jsonStatus" class="hint mt-8"></div>
         </div>
 
         <div class="card">
-          <h3>🎨 Cài đặt nét vẽ thủ công</h3>
-          <div class="grid-2">
-            <div>
-              <label class="lbl">Tên / Nhãn hiển thị</label>
-              <input type="text" id="drawLabelInput" placeholder="VD: Quốc lộ 1A, Biển 1,2km..." value="Quốc lộ 1A" />
-            </div>
-            <div>
-              <label class="lbl">Biểu tượng (Ghim tiện ích)</label>
-              <select id="drawIconSelect">
-                <option value="🏫">🏫 Trường học</option>
-                <option value="🏥">🏥 Bệnh viện / Trạm y tế</option>
-                <option value="🛒">🛒 Chợ / Siêu thị</option>
-                <option value="🏛️">🏛️ UBND / Hành chính</option>
-                <option value="🏖️">🏖️ Biển / Du lịch</option>
-                <option value="🏭">🏭 Khu công nghiệp</option>
-                <option value="✈️">✈️ Sân bay / Cao tốc</option>
-                <option value="⛽">⛽ Cây xăng / Tiện ích</option>
-                <option value="📍">📍 Điểm nổi bật</option>
-              </select>
-            </div>
-          </div>
-          <div class="grid-3 mt-8">
-            <div>
-              <label class="lbl">Màu Neon</label>
-              <input type="color" id="drawColorInput" value="#00e5ff" />
-            </div>
-            <div>
-              <label class="lbl">Độ dày / Bán kính</label>
-              <input type="range" id="drawSizeInput" min="6" max="36" value="14" />
-            </div>
-            <div>
-              <label class="lbl">Camera Zoom khi tới</label>
-              <select id="drawZoomSelect">
-                <option value="1.0">1.0x (Toàn cảnh)</option>
-                <option value="1.35" selected>1.35x (Lia nhẹ)</option>
-                <option value="1.7">1.7x (Cận rõ)</option>
-                <option value="2.1">2.1x (Zoom sát)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
           <div class="row-between">
-            <h3>📚 Danh sách lớp đã vẽ (<span id="layerCount">0</span>)</h3>
-            <button id="btnClearLayers" class="btn-danger btn-xs">Xóa hết lớp</button>
+            <h3>📚 Danh sách điểm & nét đã vẽ (<span id="layerCount">0</span>)</h3>
+            <button id="btnClearLayers" class="btn-danger btn-xs">Xóa hết</button>
           </div>
+          <p class="hint">Khi chấm thêm bằng tay (📍 Tiện ích, 🛣️ Đường...), hộp đặt tên sẽ tự bật ra ngay trên màn hình để bạn gõ tên và chọn icon.</p>
           <div id="layerList" class="layer-list"></div>
         </div>
       </div>
 
-      <!-- TAB 3: VOICEOVER & TAP-TO-SYNC -->
+      <!-- TAB 3: VOICEOVER, GEMINI AI AUDIO SYNC & SFX/BGM -->
       <div class="tab-pane" id="tabSync">
         <div class="card">
-          <h3>🎙️ Giọng đọc & Âm thanh nền (SFX)</h3>
+          <h3>🎙️ Giọng đọc & Nhạc nền</h3>
           <label class="file-drop">
             <input type="file" id="inputAudioFile" accept="audio/*" />
             <span id="audioFileLabel">🎵 Nạp file giọng đọc (.mp3 / .wav / .m4a)</span>
           </label>
           <div class="grid-2 mt-8">
             <div>
-              <label class="lbl">Tốc độ đọc</label>
+              <label class="lbl">Tốc độ đọc (chỉnh trước khi AI khớp)</label>
               <select id="audioSpeedSelect">
                 <option value="1.0" selected>1.0x (Chuẩn)</option>
                 <option value="1.05">1.05x (Nhanh nhẹ)</option>
@@ -223,19 +180,55 @@
               <input type="number" id="totalDurationInput" min="5" max="120" step="0.5" value="20" />
             </div>
           </div>
-          <div class="row-between mt-8">
-            <label class="checkbox-row"><input type="checkbox" id="sfxEnableCheck" checked /> Bật hiệu ứng âm thanh (Radar/Pin/Vẽ)</label>
-            <input type="range" id="sfxVolRange" min="0" max="1" step="0.05" value="0.55" style="width:90px" />
+
+          <div class="sub-box mt-8">
+            <div class="row-between">
+              <label class="checkbox-row"><input type="checkbox" id="sfxEnableCheck" checked /> SFX Điện ảnh (Whoosh, Sub-Bass, Chime vang)</label>
+              <button id="btnTestSfx" class="btn-ghost btn-xs">🔊 Nghe thử</button>
+            </div>
+            <div class="grid-2 mt-8">
+              <div>
+                <label class="lbl">Âm lượng SFX</label>
+                <input type="range" id="sfxVolRange" min="0" max="1.2" step="0.05" value="0.65" />
+              </div>
+              <div>
+                <label class="lbl">Âm lượng Nhạc nền (BGM)</label>
+                <input type="range" id="bgmVolRange" min="0" max="0.5" step="0.02" value="0.14" />
+              </div>
+            </div>
+            <label class="file-drop mt-8" style="padding:8px;font-size:11.5px;border-color:rgba(0,229,255,0.4);color:var(--accent2);background:rgba(0,229,255,0.05)">
+              <input type="file" id="inputBgmFile" accept="audio/*" />
+              <span id="bgmFileLabel">🎶 (Tùy chọn) Thêm nhạc nền không lời (.mp3)</span>
+            </label>
           </div>
         </div>
 
-        <div class="card sync-card">
-          <h3>⚡ Bấm Nhịp Khớp Thoại (Tap-to-Sync)</h3>
-          <p class="hint">Nghe giọng đọc đến đúng chỗ nào thì bấm nút to bên dưới — nét vẽ & camera sẽ tự khóa đúng giây đó, không cần gõ tay.</p>
+        <div class="card ai-card">
+          <h3>🤖 AI Nghe Giọng Khớp Camera Tự Động (Gemini API)</h3>
+          <p class="hint">AI sẽ nghe trực tiếp file giọng đọc của bạn, tự bắt đúng giây bạn nhắc đến từng điểm/đường để <b>bật sáng Spotlight và lia camera khớp 100%</b>.</p>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Gemini API Key (tự lưu trên máy)</label>
+              <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
+            </div>
+            <div>
+              <label class="lbl">Model Gemini</label>
+              <select id="geminiModelSelect">
+                <option value="gemini-2.5-flash" selected>gemini-2.5-flash (Khuyên dùng)</option>
+                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Nhanh)</option>
+              </select>
+            </div>
+          </div>
+          <button id="btnAiAudioSync" class="btn-ai mt-8">🤖 AI NGHE GIỌNG & KHỚP CAMERA NGAY</button>
+          <div id="aiSyncStatus" class="hint mt-8"></div>
+        </div>
+
+        <div class="card">
+          <h3>⚡ Hoặc Bấm Nhịp Thủ Công (Không cần API)</h3>
           <div class="sync-controls">
-            <button id="btnStartTapSync" class="btn-primary">▶ Bắt đầu nghe & Bấm nhịp</button>
+            <button id="btnStartTapSync" class="btn-ghost">▶ Nghe & Tự bấm nhịp bằng tay</button>
             <button id="btnTapMark" class="btn-tap hidden">⚡ HIỆN BƯỚC TIẾP THEO (<span id="tapNextName">...</span>)</button>
-            <button id="btnAutoDistribute" class="btn-ghost btn-sm">⏱ Tự chia đều các bước</button>
+            <button id="btnAutoDistribute" class="btn-ghost btn-sm">⏱ Chia đều tạm thời</button>
           </div>
           <div id="syncStatus" class="hint mt-8"></div>
         </div>
@@ -245,10 +238,10 @@
       <div class="tab-pane" id="tabExport">
         <div class="card">
           <div class="row-between">
-            <h3>🏷️ Thẻ chữ & Thông tin (Kéo thả tự do)</h3>
+            <h3>🏷️ Thẻ chữ & Thời điểm xuất hiện</h3>
             <button id="btnAddBadge" class="btn-accent btn-xs">+ Thêm thẻ</button>
           </div>
-          <p class="hint">Bật công cụ <b>🖐 Kéo chữ</b> rồi dùng ngón tay kéo từng thẻ trên màn hình để <b>né lô đất & né nút TikTok/Reels</b>. Hệ thống tự chống lẹm mép.</p>
+          <p class="hint">Mỗi thẻ chỉnh được <b>lúc hiện – lúc ẩn</b> để mở đầu thoáng mắt, không đè kín bản đồ. Kéo thả tự do bằng công cụ <b>🖐 Kéo chữ</b>.</p>
           <div id="badgeList" class="badge-list"></div>
         </div>
 
@@ -277,6 +270,50 @@
       </div>
     </section>
   </main>
+
+  <!-- QUICK MODAL FOR NAMING NEW / EDITING LAYER (Fixes manual POI naming on mobile!) -->
+  <div id="layerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modalTitle">📍 Đặt tên điểm / nét vẽ</h3>
+      <div class="mt-8">
+        <label class="lbl">Tên hiển thị trên bản đồ</label>
+        <input type="text" id="modalLabelInput" placeholder="VD: Chợ An Hải, Trường Cấp 1, Biển 300m..." />
+      </div>
+      <div id="modalIconGroup" class="mt-8">
+        <label class="lbl">Chọn biểu tượng</label>
+        <div class="emoji-grid" id="modalEmojiGrid">
+          <button type="button" class="emoji-btn" data-emoji="🏫">🏫</button>
+          <button type="button" class="emoji-btn" data-emoji="🏥">🏥</button>
+          <button type="button" class="emoji-btn" data-emoji="🛒">🛒</button>
+          <button type="button" class="emoji-btn" data-emoji="🏛️">🏛️</button>
+          <button type="button" class="emoji-btn" data-emoji="🏖️">🏖️</button>
+          <button type="button" class="emoji-btn" data-emoji="🌉">🌉</button>
+          <button type="button" class="emoji-btn" data-emoji="🏭">🏭</button>
+          <button type="button" class="emoji-btn" data-emoji="✈️">✈️</button>
+          <button type="button" class="emoji-btn active" data-emoji="📍">📍</button>
+        </div>
+      </div>
+      <div class="grid-2 mt-8">
+        <div>
+          <label class="lbl">Màu Spotlight</label>
+          <input type="color" id="modalColorInput" value="#00e5ff" />
+        </div>
+        <div>
+          <label class="lbl">Camera Zoom</label>
+          <select id="modalZoomSelect">
+            <option value="1.05">1.05x (Toàn cảnh)</option>
+            <option value="1.3" selected>1.30x (Lia mượt)</option>
+            <option value="1.55">1.55x (Cận rõ)</option>
+            <option value="1.9">1.90x (Zoom sát)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2 mt-12">
+        <button id="btnModalCancel" class="btn-ghost">Hủy</button>
+        <button id="btnModalSave" class="btn-primary">✔ Lưu điểm này</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
   <script src="app.js" defer></script>

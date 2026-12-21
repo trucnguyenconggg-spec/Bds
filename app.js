@@ -1,11 +1,13 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v2.1 — Real Estate Satellite & Google Earth Video Maker
-   - Mobile-first compact stage (smooth page scroll, zero touch lock)
-   - Strict Edge-Clamping on ALL Text Badges & Map Tags (never clips off-screen)
-   - JSON Script Loader -> Auto-creates Badges + Guided Step-by-Step Drawing Queue
-   - Extract Clean Voiceover Text directly from JSON for ElevenLabs
-   - Google Earth Intro Video -> Auto Freeze-Frame Background (zero drift)
-   - Smooth 2D Virtual Camera Pan & Zoom + Tap-to-Sync + Broadcast Audio Mix
+   BĐS MAP STUDIO v3.0 — Cinematic Real Estate Map Video Studio
+   - Clean Workspace (NO auto-loaded fake demo!)
+   - Gemini API Audio Sync: listens to MP3 voiceover -> locks exact startTime per layer
+   - Dynamic Spotlight Dimming: background darkens + radial spotlight illuminates active point
+   - Continuous Flycam Micro-Motion (never frozen static frames!)
+   - Multi-ring Shockwave, Spark Particles & Animated Tracer Effects on active focus
+   - Timed Badges (startTime / endTime) -> zero clutter at 00:00
+   - Instant Mobile Popup Modal when adding/editing POI, Road, Plot, Radar, Arrow
+   - Organic Cinema SFX Engine (Pink-noise Air Whoosh, Cushioned Sub-Bass, Soft Reverb Chime) + Optional BGM
    - 1080x1920 @ 30 FPS H.264 + AAC .MP4 Fast-Start via WebCodecs + mp4-muxer
    ========================================================================== */
 
@@ -13,29 +15,15 @@ const W = 1080;
 const H = 1920;
 const EDGE_PAD = 32;
 
-const SAMPLE_JSON = {
-  badges: [
-    { text: 'ĐẤT NỀN AN HÒA HẢI • 150M²', sub: 'Full thổ cư • Sổ đỏ cầm tay', pos: 'top', accent: '#f59e0b' },
-    { text: '🏖️ Cách biển chỉ 1,2km', sub: '3 phút chạy xe thẳng ra bãi tắm', pos: 'mid', accent: '#00e5ff' },
-    { text: '💰 Giá 1,2 Tỷ • Bao sang tên', sub: 'Nhắn "VỊ TRÍ" nhận sổ & định vị', pos: 'bottom', accent: '#10b981' }
-  ],
-  steps: [
-    { type: 'plot', label: 'LÔ ĐẤT 150M²', color: '#f59e0b', zoom: 1.45, voice: 'Lô đất một trăm năm mươi mét vuông, full thổ cư nằm ngay khu dân cư hiện hữu.' },
-    { type: 'road', label: 'QUỐC LỘ 1A', color: '#00e5ff', zoom: 1.28, voice: 'Cách trục Quốc lộ một A chỉ vài trăm mét, xe bảy chỗ vô tận đất.' },
-    { type: 'radar', label: 'BÁN KÍNH 2KM', color: '#fbbf24', zoom: 1.05, voice: 'Trong bán kính hai cây số không thiếu thứ gì.' },
-    { type: 'poi', icon: '🏫', label: 'Trường & Chợ', color: '#34d399', zoom: 1.5, voice: 'Trường học các cấp, chợ và trạm y tế nằm sát bên.' },
-    { type: 'arrow', label: 'Biển Hòn Yến • 1,2km', color: '#38bdf8', zoom: 1.15, voice: 'Chạy thẳng một đường một phẩy hai cây là ra tới biển.' }
-  ]
-};
-
 const state = {
   // Background media
   earthVideoEl: null,
   earthVideoUrl: null,
   earthIntroDur: 0,
   mapImage: null,
-  mapDim: 0.14,
-  mapContrast: 1.08,
+  spotlightDim: 0.46,
+  mapContrast: 1.10,
+  spotlightEnabled: true,
 
   // Playback & timeline
   totalDuration: 20.0,
@@ -45,13 +33,18 @@ const state = {
   playStartPerf: 0,
   playStartOffset: 0,
 
-  // Audio
+  // Audio & BGM
+  audioFileRaw: null,
   audioBuffer: null,
   audioSource: null,
+  bgmBuffer: null,
+  bgmSource: null,
   audioCtx: null,
+  liveSfxBus: null,
   audioSpeed: 1.0,
   sfxEnabled: true,
-  sfxVolume: 0.55,
+  sfxVolume: 0.65,
+  bgmVolume: 0.14,
 
   // Tool & interaction
   tool: 'select',
@@ -64,6 +57,11 @@ const state = {
   selectedLayerId: null,
   selectedBadgeId: null,
 
+  // Pending layer modal
+  pendingLayerDraft: null,
+  editingLayerId: null,
+  modalSelectedEmoji: '📍',
+
   // JSON Guided Drawing Queue
   stepQueue: [],
   queueIndex: -1,
@@ -73,7 +71,7 @@ const state = {
   isTapSyncing: false,
   tapSyncIndex: 0,
 
-  // Drawn Map Layers & Movable Badges
+  // Drawn Map Layers & Timed Badges
   layers: [],
   badges: [],
 
@@ -88,6 +86,7 @@ const uid = () => 'id_' + (idSeq++);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
 const easeOutBack = t => {
   const c1 = 1.70158, c3 = c1 + 1;
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
@@ -103,153 +102,15 @@ function showToast(msg) {
   el._t = setTimeout(() => el.classList.add('hidden'), 2800);
 }
 
-/* ==========================================================================
-   PROCEDURAL DEMO SATELLITE MAP
-   ========================================================================== */
-function createDemoSatelliteCanvas() {
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
-
-  const bg = g.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#1e3a2f');
-  bg.addColorStop(0.55, '#254233');
-  bg.addColorStop(1, '#1a2f2a');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, W, H);
-
-  g.save();
-  g.beginPath();
-  g.moveTo(W * 0.62, 0);
-  g.bezierCurveTo(W * 0.58, H * 0.16, W * 0.78, H * 0.24, W, H * 0.34);
-  g.lineTo(W, 0);
-  g.closePath();
-  const sea = g.createLinearGradient(W * 0.6, 0, W, H * 0.32);
-  sea.addColorStop(0, '#0f5c78');
-  sea.addColorStop(0.5, '#0b445e');
-  sea.addColorStop(1, '#072d40');
-  g.fillStyle = sea;
-  g.fill();
-
-  g.strokeStyle = '#d4bc8b';
-  g.lineWidth = 22;
-  g.beginPath();
-  g.moveTo(W * 0.62, 0);
-  g.bezierCurveTo(W * 0.58, H * 0.16, W * 0.78, H * 0.24, W, H * 0.34);
-  g.stroke();
-  g.restore();
-
-  g.save();
-  for (let i = 0; i < 95; i++) {
-    const rx = (Math.sin(i * 12.9898) * 0.5 + 0.5) * W * 0.85;
-    const ry = (Math.cos(i * 78.233) * 0.5 + 0.5) * H;
-    const rw = 40 + (i % 5) * 26;
-    const rh = 30 + (i % 4) * 24;
-    if (rx > W * 0.65 && ry < H * 0.3) continue;
-    g.fillStyle = i % 3 === 0 ? 'rgba(60, 92, 62, 0.45)' : (i % 3 === 1 ? 'rgba(92, 86, 66, 0.35)' : 'rgba(34, 62, 46, 0.5)');
-    g.fillRect(rx, ry, rw, rh);
-    g.strokeStyle = 'rgba(255,255,255,0.05)';
-    g.lineWidth = 1;
-    g.strokeRect(rx, ry, rw, rh);
-  }
-  g.restore();
-
-  g.save();
-  g.strokeStyle = 'rgba(210, 215, 220, 0.45)';
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.lineWidth = 18;
-  g.beginPath();
-  g.moveTo(W * 0.16, H);
-  g.quadraticCurveTo(W * 0.24, H * 0.55, W * 0.38, 0);
-  g.stroke();
-
-  g.lineWidth = 10;
-  g.beginPath();
-  g.moveTo(W * 0.25, H * 0.58);
-  g.lineTo(W * 0.66, H * 0.48);
-  g.lineTo(W * 0.78, H * 0.24);
-  g.stroke();
-
-  const roofs = ['#a84632', '#b85a3a', '#8c9aa6', '#c26b4a', '#7c8a96'];
-  for (let i = 0; i < 140; i++) {
-    const t = (i * 0.618033) % 1;
-    const x = W * (0.12 + ((i * 37) % 62) / 100);
-    const y = H * (0.28 + t * 0.64);
-    g.fillStyle = roofs[i % roofs.length];
-    g.fillRect(x, y, 12 + (i % 8), 9 + (i % 6));
-  }
-  g.restore();
-
-  return c;
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-function loadDemoProject() {
-  exitStepQueue();
-  state.earthVideoEl = null;
-  state.earthIntroDur = 0;
-  state.mapImage = createDemoSatelliteCanvas();
-  state.totalDuration = 18.0;
-  document.getElementById('totalDurationInput').value = 18;
-  document.getElementById('seekBar').max = 18;
-
-  state.layers = [
-    {
-      id: uid(), type: 'plot', label: 'LÔ ĐẤT 150M²', color: '#f59e0b', size: 10,
-      startTime: 0.4, duration: 3.2, cameraZoom: 1.45,
-      points: [{ x: 0.42, y: 0.54 }, { x: 0.53, y: 0.52 }, { x: 0.55, y: 0.60 }, { x: 0.44, y: 0.62 }]
-    },
-    {
-      id: uid(), type: 'road', label: 'QUỐC LỘ 1A', color: '#00e5ff', size: 14,
-      startTime: 3.4, duration: 3.2, cameraZoom: 1.28,
-      points: [{ x: 0.16, y: 0.96 }, { x: 0.23, y: 0.62 }, { x: 0.30, y: 0.32 }, { x: 0.38, y: 0.04 }]
-    },
-    {
-      id: uid(), type: 'radar', label: 'BÁN KÍNH 2KM', color: '#fbbf24', size: 18,
-      startTime: 6.5, duration: 3.8, cameraZoom: 1.05,
-      points: [{ x: 0.48, y: 0.57 }], radius: 0.28
-    },
-    {
-      id: uid(), type: 'poi', label: 'Trường Cấp 1-2-3', icon: '🏫', color: '#34d399', size: 14,
-      startTime: 7.4, duration: 2.5, cameraZoom: 1.5,
-      points: [{ x: 0.28, y: 0.44 }]
-    },
-    {
-      id: uid(), type: 'poi', label: 'Chợ & Trạm Y Tế', icon: '🏥', color: '#fb7185', size: 14,
-      startTime: 9.8, duration: 2.5, cameraZoom: 1.5,
-      points: [{ x: 0.34, y: 0.69 }]
-    },
-    {
-      id: uid(), type: 'arrow', label: 'Biển Hòn Yến • 1,2km', color: '#38bdf8', size: 12,
-      startTime: 12.4, duration: 4.6, cameraZoom: 1.15,
-      points: [{ x: 0.51, y: 0.54 }, { x: 0.77, y: 0.22 }]
-    }
-  ];
-
-  // Safely centered & inside Safe Zone so nothing clips
-  state.badges = [
-    {
-      id: uid(), text: 'ĐẤT NỀN VEN BIỂN PHÚ YÊN', sub: '150m² Full Thổ Cư • Sổ Đỏ Sẵn',
-      x: 0.5, y: 0.14, fontSize: 38, bgAlpha: 0.85, accent: '#f59e0b'
-    },
-    {
-      id: uid(), text: '🏖️ Cách biển chỉ 1,2km', sub: '3 phút chạy xe thẳng ra bãi tắm',
-      x: 0.62, y: 0.36, fontSize: 28, bgAlpha: 0.84, accent: '#00e5ff'
-    },
-    {
-      id: uid(), text: '💰 Giá chỉ từ 1,2 Tỷ • Bao sang tên', sub: 'Bình luận "VỊ TRÍ" nhận sổ & định vị',
-      x: 0.5, y: 0.75, fontSize: 30, bgAlpha: 0.88, accent: '#10b981'
-    }
-  ];
-
-  document.getElementById('jsonScriptInput').value = JSON.stringify(SAMPLE_JSON, null, 2);
-  state.lastLoadedVoices = SAMPLE_JSON.steps.map(s => s.voice).filter(Boolean);
-
-  refreshLayerList();
-  refreshBadgeList();
-  renderFrameAtTime(0);
-  showToast('Đã nạp mẫu Demo v2.1 — bấm ▶ Phát thử ngay!');
+function hexToRgba(hex, alpha) {
+  const h = (hex || '#00e5ff').replace('#', '');
+  const num = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  const r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
 }
 
 /* ==========================================================================
@@ -275,7 +136,6 @@ function applyJsonScript() {
 
   let parsed;
   try {
-    // Allow pasting inside ```json ... ``` blocks cleanly
     const cleaned = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
     parsed = JSON.parse(cleaned);
   } catch (err) {
@@ -284,42 +144,40 @@ function applyJsonScript() {
     return;
   }
 
-  // Support either { badges, steps } OR an array of steps directly
   const badgesArr = Array.isArray(parsed.badges) ? parsed.badges : [];
   const stepsArr = Array.isArray(parsed.steps) ? parsed.steps : (Array.isArray(parsed) ? parsed : []);
-
   if (!badgesArr.length && !stepsArr.length) {
     statusEl.textContent = '⚠️ JSON không có mảng "badges" hoặc "steps".';
     return;
   }
 
-  // 1. Auto-create Movable Badges (inside Safe Zone, auto edge-clamped)
+  // 1. Smart Timed Badges (so screen is NOT cluttered at 00:00!)
   if (badgesArr.length) {
-    const posMap = {
-      top: { x: 0.5, y: 0.14, fs: 38 },
-      mid: { x: 0.5, y: 0.40, fs: 30 },
-      bottom: { x: 0.5, y: 0.75, fs: 30 }
-    };
+    const dur = state.totalDuration || 20;
     state.badges = badgesArr.map((b, i) => {
-      const preset = posMap[b.pos] || { x: 0.5, y: clamp(0.15 + i * 0.25, 0.14, 0.76), fs: i === 0 ? 38 : 30 };
+      const isTop = b.pos === 'top' || i === 0;
+      const isBot = b.pos === 'bottom' || (i === badgesArr.length - 1 && badgesArr.length > 1);
+      const defY = isTop ? 0.13 : (isBot ? 0.76 : 0.24);
+      const defStart = typeof b.startTime === 'number' ? b.startTime : (isTop ? 0.3 : (isBot ? Math.max(4, dur * 0.65) : Math.max(2, dur * 0.35)));
+      const defEnd = typeof b.endTime === 'number' ? b.endTime : (isTop ? dur : (isBot ? dur : Math.min(dur, defStart + 5.5)));
       return {
         id: uid(),
         text: b.text || '',
         sub: b.sub || '',
-        x: typeof b.x === 'number' ? clamp(b.x, 0.1, 0.9) : preset.x,
-        y: typeof b.y === 'number' ? clamp(b.y, 0.08, 0.88) : preset.y,
-        fontSize: b.fontSize || preset.fs,
-        bgAlpha: b.bgAlpha ?? 0.86,
-        accent: b.accent || (i === 0 ? '#f59e0b' : (i === 1 ? '#00e5ff' : '#10b981'))
+        x: typeof b.x === 'number' ? clamp(b.x, 0.1, 0.9) : 0.5,
+        y: typeof b.y === 'number' ? clamp(b.y, 0.08, 0.88) : defY,
+        fontSize: b.fontSize || (isTop ? 36 : 29),
+        bgAlpha: b.bgAlpha ?? 0.84,
+        accent: b.accent || (isTop ? '#f59e0b' : (isBot ? '#10b981' : '#00e5ff')),
+        startTime: parseFloat(defStart.toFixed(1)),
+        endTime: parseFloat(defEnd.toFixed(1))
       };
     });
     refreshBadgeList();
   }
 
-  // 2. Save clean voiceover lines for ElevenLabs copy
   state.lastLoadedVoices = stepsArr.map(s => s.voice).filter(Boolean);
 
-  // 3. Start Guided Drawing Queue
   if (stepsArr.length) {
     state.layers = [];
     refreshLayerList();
@@ -329,13 +187,12 @@ function applyJsonScript() {
       icon: s.icon || '📍',
       color: s.color || '#00e5ff',
       size: s.size || (s.type === 'radar' ? 18 : 14),
-      zoom: parseFloat(s.zoom) || 1.35,
+      zoom: parseFloat(s.zoom) || 1.4,
       voice: s.voice || ''
     }));
     state.queueIndex = 0;
     activateCurrentQueueStep();
-    statusEl.innerHTML = `✅ Đã nạp <b>${badgesArr.length} thẻ chữ</b> và <b>${stepsArr.length} bước vẽ</b>. Hãy chấm trực tiếp lên bản đồ theo thanh hướng dẫn phía trên!`;
-    // Smooth scroll back up to canvas on mobile so user sees the guided banner immediately
+    statusEl.innerHTML = `✅ Đã nạp <b>${badgesArr.length} thẻ chữ hẹn giờ</b> và <b>${stepsArr.length} bước chấm</b>. Chấm lần lượt trên bản đồ theo thanh hướng dẫn!`;
     document.querySelector('.stage-col').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } else {
     statusEl.innerHTML = `✅ Đã cập nhật <b>${badgesArr.length} thẻ chữ</b>.`;
@@ -350,20 +207,14 @@ function activateCurrentQueueStep() {
     return;
   }
   const step = state.stepQueue[state.queueIndex];
-  document.getElementById('drawLabelInput').value = step.label;
-  document.getElementById('drawColorInput').value = step.color;
-  document.getElementById('drawSizeInput').value = step.size;
-  document.getElementById('drawZoomSelect').value = String(step.zoom);
-  if (step.icon) document.getElementById('drawIconSelect').value = step.icon;
-
   setToolActive(step.type);
 
   const actionVerb = {
     plot: 'Chấm ≥3 góc khoanh',
-    road: 'Chấm dọc tuyến đường',
+    road: 'Chấm dọc đường',
     poi: 'Chạm 1 điểm ghim',
-    radar: 'Chạm tâm tạo vòng',
-    arrow: 'Chạm điểm đầu → điểm cuối'
+    radar: 'Chạm tâm tạo Radar',
+    arrow: 'Chạm điểm đầu → đích'
   }[step.type] || 'Chạm vẽ';
 
   document.getElementById('queueStepBadge').textContent = `Bước ${state.queueIndex + 1}/${state.stepQueue.length}`;
@@ -388,24 +239,102 @@ function exitStepQueue(completed = false) {
   if (completed) {
     setToolActive('select');
     autoDistributeLayers();
-    showToast('✅ Đã chấm xong toàn bộ kịch bản! Sang Tab 3 bấm nhịp theo thoại nhé.');
+    showToast('✅ Đã chấm xong! Sang Tab 3 bấm "🤖 AI Nghe Giọng" để khớp camera!');
   }
 }
 
 function autoDistributeLayers() {
   if (!state.layers.length) return;
-  const start = state.earthIntroDur || 0.4;
-  const avail = Math.max(3, state.totalDuration - start - 1.5);
+  const start = Math.max(0.5, state.earthIntroDur || 0.5);
+  const endPad = 2.0;
+  const avail = Math.max(3, state.totalDuration - start - endPad);
   const step = avail / state.layers.length;
   state.layers.forEach((l, i) => {
-    l.startTime = parseFloat((start + i * step).toFixed(1));
+    l.startTime = parseFloat((start + i * step).toFixed(2));
+    l.duration = parseFloat(Math.max(1.8, step).toFixed(2));
   });
   refreshLayerList();
   renderFrameAtTime(state.currentTime);
 }
 
 /* ==========================================================================
-   VIRTUAL 2D CAMERA (Smooth Pan & Zoom to active drawn layer)
+   LAYER NAMING MODAL (Fixes manual POI / Road / Plot naming!)
+   ========================================================================== */
+function openLayerModal(draftOrLayer, isEdit = false) {
+  const modal = document.getElementById('layerModal');
+  const titleEl = document.getElementById('modalTitle');
+  const lblInp = document.getElementById('modalLabelInput');
+  const colInp = document.getElementById('modalColorInput');
+  const zoomSel = document.getElementById('modalZoomSelect');
+  const iconGrp = document.getElementById('modalIconGroup');
+
+  const typeTitles = {
+    plot: '📐 Đặt tên Lô đất',
+    road: '🛣️ Đặt tên Tuyến đường',
+    poi: '📍 Đặt tên Tiện ích mới',
+    radar: '📡 Đặt tên Vòng Radar',
+    arrow: '➡️ Đặt tên Mũi tên khoảng cách'
+  };
+  titleEl.textContent = isEdit ? '✏️ Chỉnh sửa điểm / nét vẽ' : (typeTitles[draftOrLayer.type] || 'Đặt tên lớp mới');
+  lblInp.value = isEdit ? (draftOrLayer.label || '') : '';
+  colInp.value = draftOrLayer.color || (draftOrLayer.type === 'plot' ? '#f59e0b' : '#00e5ff');
+  zoomSel.value = String(draftOrLayer.cameraZoom || 1.3);
+  if (!zoomSel.value) zoomSel.value = '1.3';
+
+  if (draftOrLayer.type === 'poi') {
+    iconGrp.classList.remove('hidden');
+    state.modalSelectedEmoji = draftOrLayer.icon || '📍';
+    document.querySelectorAll('.emoji-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.emoji === state.modalSelectedEmoji);
+    });
+  } else {
+    iconGrp.classList.add('hidden');
+  }
+
+  state.pendingLayerDraft = isEdit ? null : draftOrLayer;
+  state.editingLayerId = isEdit ? draftOrLayer.id : null;
+  modal.classList.remove('hidden');
+  setTimeout(() => lblInp.focus(), 60);
+}
+
+function closeLayerModal() {
+  document.getElementById('layerModal').classList.add('hidden');
+  state.pendingLayerDraft = null;
+  state.editingLayerId = null;
+}
+
+function saveLayerModal() {
+  const lbl = document.getElementById('modalLabelInput').value.trim();
+  const color = document.getElementById('modalColorInput').value;
+  const zoom = parseFloat(document.getElementById('modalZoomSelect').value) || 1.3;
+
+  if (state.editingLayerId) {
+    const l = state.layers.find(x => x.id === state.editingLayerId);
+    if (l) {
+      l.label = lbl || l.label;
+      l.color = color;
+      l.cameraZoom = zoom;
+      if (l.type === 'poi') l.icon = state.modalSelectedEmoji;
+      refreshLayerList();
+      renderFrameAtTime(state.currentTime);
+      showToast('Đã cập nhật: ' + l.label);
+    }
+  } else if (state.pendingLayerDraft) {
+    const d = state.pendingLayerDraft;
+    const defNames = { plot: 'LÔ ĐẤT', road: 'TUYẾN ĐƯỜNG', poi: 'Tiện ích', radar: 'BÁN KÍNH 2KM', arrow: 'KHOẢNG CÁCH' };
+    addNewLayer({
+      ...d,
+      label: lbl || defNames[d.type] || 'Điểm mới',
+      color,
+      cameraZoom: zoom,
+      icon: d.type === 'poi' ? state.modalSelectedEmoji : undefined
+    });
+  }
+  closeLayerModal();
+}
+
+/* ==========================================================================
+   ACTIVE FOCUS + CONTINUOUS FLYCAM MICRO-MOTION CAMERA
    ========================================================================== */
 function getLayerCenter(layer) {
   if (!layer || !layer.points || !layer.points.length) return { x: 0.5, y: 0.5 };
@@ -420,30 +349,58 @@ function getLayerCenter(layer) {
   return { x: sx / layer.points.length, y: sy / layer.points.length };
 }
 
+function getActiveLayerAtTime(t) {
+  if (state.earthVideoEl && t < state.earthIntroDur) return null;
+  const sorted = [...state.layers].sort((a, b) => a.startTime - b.startTime);
+  let active = null;
+  for (let i = 0; i < sorted.length; i++) {
+    if (t >= sorted[i].startTime) active = sorted[i];
+  }
+  // In final 2.0s overview reveal, return null so everything lights up together
+  if (active && state.totalDuration > 6 && t > state.totalDuration - 2.0) {
+    return null;
+  }
+  return active;
+}
+
 function computeCameraAtTime(t) {
   if (state.earthVideoEl && t < state.earthIntroDur) {
     return { cx: 0.5, cy: 0.5, zoom: 1.0 };
   }
+  // Lock at 1.0x when user is drawing/dragging in paused mode
   if (!state.isPlaying && !state.isExporting && (state.tool !== 'select' || state.draggingBadgeId || state.draggingPoiId)) {
     return { cx: 0.5, cy: 0.5, zoom: 1.0 };
   }
 
   const sorted = [...state.layers].sort((a, b) => a.startTime - b.startTime);
-  if (!sorted.length) return { cx: 0.5, cy: 0.5, zoom: 1.0 };
+  if (!sorted.length) {
+    // Gentle slow push-in even with 0 layers
+    const drift = 1.0 + 0.05 * clamp(t / Math.max(1, state.totalDuration), 0, 1);
+    return { cx: 0.5, cy: 0.5, zoom: drift };
+  }
 
   let prev = { cx: 0.5, cy: 0.5, zoom: 1.0 };
   for (let i = 0; i < sorted.length; i++) {
     const l = sorted[i];
-    const targetZoom = parseFloat(l.cameraZoom) || 1.0;
+    const nextStart = (i + 1 < sorted.length) ? sorted[i + 1].startTime : Math.max(l.startTime + 2.5, state.totalDuration - 2.0);
+    const segDur = Math.max(1.2, nextStart - l.startTime);
+    const baseZoom = parseFloat(l.cameraZoom) || 1.3;
     const c = getLayerCenter(l);
+
+    const transDur = Math.min(0.85, segDur * 0.45);
+    if (t < l.startTime) {
+      return prev;
+    }
+
+    // Continuous micro Ken-Burns zoom-in (+6% over the hold segment -> NEVER static!)
+    const holdProg = clamp((t - l.startTime) / segDur, 0, 1);
+    const liveZoom = baseZoom + holdProg * 0.08;
     const target = {
-      cx: clamp(c.x, 0.5 / targetZoom, 1 - 0.5 / targetZoom),
-      cy: clamp(c.y, 0.5 / targetZoom, 1 - 0.5 / targetZoom),
-      zoom: targetZoom
+      cx: clamp(c.x, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
+      cy: clamp(c.y, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
+      zoom: liveZoom
     };
 
-    const transDur = 0.85;
-    if (t < l.startTime) return prev;
     if (t >= l.startTime && t < l.startTime + transDur) {
       const k = easeInOutCubic((t - l.startTime) / transDur);
       return {
@@ -452,23 +409,27 @@ function computeCameraAtTime(t) {
         zoom: lerp(prev.zoom, target.zoom, k)
       };
     }
+
+    // Final 2.0s smooth pull-back to full overview
     const isLast = i === sorted.length - 1;
     const endStart = Math.max(l.startTime + transDur, state.totalDuration - 2.0);
     if (isLast && t > endStart) {
-      const k = easeInOutCubic(clamp((t - endStart) / 1.5, 0, 1));
+      const k = easeInOutCubic(clamp((t - endStart) / 1.7, 0, 1));
       return {
         cx: lerp(target.cx, 0.5, k),
         cy: lerp(target.cy, 0.5, k),
-        zoom: lerp(target.zoom, 1.0, k)
+        zoom: lerp(target.zoom, 1.02, k)
       };
     }
+
+    if (t < nextStart) return target;
     prev = target;
   }
   return prev;
 }
 
 /* ==========================================================================
-   CANVAS RENDERER (1080x1920) WITH STRICT EDGE CLAMPING
+   CANVAS RENDERER (1080x1920) — SPOTLIGHT DIMMING + CINEMATIC EFFECTS
    ========================================================================== */
 function drawCoverImage(source) {
   const sw = source.videoWidth || source.naturalWidth || source.width;
@@ -477,13 +438,8 @@ function drawCoverImage(source) {
   const sRatio = sw / sh;
   const dRatio = W / H;
   let sx = 0, sy = 0, cw = sw, ch = sh;
-  if (sRatio > dRatio) {
-    cw = sh * dRatio;
-    sx = (sw - cw) * 0.5;
-  } else {
-    ch = sw / dRatio;
-    sy = (sh - ch) * 0.5;
-  }
+  if (sRatio > dRatio) { cw = sh * dRatio; sx = (sw - cw) * 0.5; }
+  else { ch = sw / dRatio; sy = (sh - ch) * 0.5; }
   ctx.drawImage(source, sx, sy, cw, ch, 0, 0, W, H);
 }
 
@@ -497,34 +453,87 @@ function drawRoundedRect(c, x, y, w, h, r) {
   c.closePath();
 }
 
-function drawGlassTag(cx, cy, text, accentColor, fontSize = 24, clampToCanvas = true) {
+function drawEmptyPlaceholder() {
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#090e1a');
+  bg.addColorStop(1, '#111b2e');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle architectural map grid
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.05)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('BĐS MAP STUDIO v3.0', W / 2, H * 0.44);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 30px "Be Vietnam Pro", sans-serif';
+  ctx.fillText('Bước 1: Nạp Video Google Earth', W / 2, H * 0.50);
+  ctx.fillText('hoặc Ảnh vệ tinh ở Tab 1', W / 2, H * 0.54);
+}
+
+/* Dynamic Spotlight Dimmer: darkens entire map EXCEPT a luminous spotlight around active layer */
+function renderSpotlightScrim(activeLayer, t) {
+  if (!state.spotlightEnabled) return;
+  const dimStrength = activeLayer ? state.spotlightDim : 0.14;
+
+  if (!activeLayer) {
+    ctx.fillStyle = `rgba(5, 9, 18, ${dimStrength})`;
+    ctx.fillRect(0, 0, W, H);
+    return;
+  }
+
+  const c = getLayerCenter(activeLayer);
+  const cx = c.x * W;
+  const cy = c.y * H;
+  const elapsed = Math.max(0, t - activeLayer.startTime);
+  const openK = easeOutCubic(clamp(elapsed / 0.55, 0, 1));
+  const innerR = (activeLayer.type === 'radar' ? (activeLayer.radius || 0.25) * W * 0.85 : 170) * openK;
+  const outerR = Math.max(innerR + 260, 560);
+
+  const grad = ctx.createRadialGradient(cx, cy, Math.max(10, innerR * 0.45), cx, cy, outerR);
+  grad.addColorStop(0, 'rgba(5, 9, 18, 0.0)');
+  grad.addColorStop(0.55, `rgba(5, 9, 18, ${dimStrength * 0.65})`);
+  grad.addColorStop(1, `rgba(5, 9, 18, ${dimStrength * 1.15})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle colored halo glow on the ground around active feature
+  const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(120, innerR * 1.4));
+  halo.addColorStop(0, hexToRgba(activeLayer.color, 0.22 * openK));
+  halo.addColorStop(1, hexToRgba(activeLayer.color, 0));
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawGlassTag(cx, cy, text, accentColor, fontSize = 24, isActive = true) {
   ctx.save();
-  ctx.font = `800 ${fontSize}px "Be Vietnam Pro", sans-serif`;
+  const fs = isActive ? Math.round(fontSize * 1.08) : fontSize;
+  ctx.font = `800 ${fs}px "Be Vietnam Pro", sans-serif`;
   const padX = 20, padY = 12;
   const tw = ctx.measureText(text).width;
   const bw = Math.min(W - EDGE_PAD * 2, tw + padX * 2);
-  const bh = fontSize + padY * 2;
-  let bx = cx - bw / 2;
-  let by = cy - bh / 2;
-
-  if (clampToCanvas) {
-    bx = clamp(bx, EDGE_PAD, W - bw - EDGE_PAD);
-    by = clamp(by, EDGE_PAD, H - bh - EDGE_PAD);
-  }
+  const bh = fs + padY * 2;
+  const bx = clamp(cx - bw / 2, EDGE_PAD, W - bw - EDGE_PAD);
+  const by = clamp(cy - bh / 2, EDGE_PAD, H - bh - EDGE_PAD);
   const drawCx = bx + bw / 2;
   const drawCy = by + bh / 2;
 
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 6;
+  ctx.shadowColor = isActive ? (accentColor || '#00e5ff') : 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = isActive ? 24 : 12;
+  ctx.shadowOffsetY = isActive ? 0 : 4;
   drawRoundedRect(ctx, bx, by, bw, bh, bh / 2);
-  ctx.fillStyle = 'rgba(11, 15, 25, 0.88)';
+  ctx.fillStyle = isActive ? 'rgba(9, 14, 26, 0.94)' : 'rgba(11, 15, 25, 0.72)';
   ctx.fill();
 
   ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
   ctx.strokeStyle = accentColor || '#00e5ff';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = isActive ? 4 : 2.5;
   ctx.stroke();
 
   ctx.fillStyle = '#ffffff';
@@ -534,50 +543,79 @@ function drawGlassTag(cx, cy, text, accentColor, fontSize = 24, clampToCanvas = 
   ctx.restore();
 }
 
-function renderLayer(l, t) {
-  if (t < l.startTime && (state.isPlaying || state.isExporting)) return;
-  const elapsed = (state.isPlaying || state.isExporting) ? (t - l.startTime) : 99;
-  const prog = clamp(elapsed / Math.min(1.4, Math.max(0.4, l.duration * 0.65)), 0, 1);
-  const pulse = 0.5 + 0.5 * Math.sin(t * 5.0);
+function drawShockwavesAndSparks(cx, cy, color, t, elapsed) {
+  // Dual expanding shockwaves
+  for (let k = 0; k < 2; k++) {
+    const phase = ((t * 1.15 + k * 0.5) % 1);
+    const r = 24 + phase * 110;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = (1 - phase) * 0.75;
+    ctx.lineWidth = 5 * (1 - phase) + 1.5;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 14;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Burst sparks during first 1.1s
+  if (elapsed < 1.1) {
+    const p = elapsed / 1.1;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + p * 0.5;
+      const dist = 24 + easeOutCubic(p) * 95;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, 5 * (1 - p), 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12;
+      ctx.globalAlpha = 1 - p;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+function renderLayer(l, t, activeLayer) {
+  const isLive = state.isPlaying || state.isExporting;
+  if (isLive && t < l.startTime) return;
+
+  const isActive = !activeLayer || activeLayer.id === l.id;
+  const dimFactor = (isLive || state.spotlightEnabled) && activeLayer && !isActive ? 0.36 : 1.0;
+  const elapsed = isLive ? Math.max(0, t - l.startTime) : 99;
+  const prog = clamp(elapsed / 1.15, 0, 1);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
 
   ctx.save();
+  ctx.globalAlpha = dimFactor;
+
   if (l.type === 'plot' && l.points.length >= 3) {
     const pts = l.points.map(p => ({ x: p.x * W, y: p.y * H }));
     ctx.beginPath();
     pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
     ctx.closePath();
 
-    ctx.globalAlpha = prog * (0.28 + pulse * 0.14);
-    ctx.fillStyle = l.color;
+    ctx.fillStyle = hexToRgba(l.color, prog * (isActive ? (0.34 + pulse * 0.16) : 0.18));
     ctx.fill();
 
-    ctx.globalAlpha = prog;
     ctx.shadowColor = l.color;
-    ctx.shadowBlur = 24;
+    ctx.shadowBlur = isActive ? 34 : 10;
     ctx.strokeStyle = l.color;
-    ctx.lineWidth = l.size || 10;
+    ctx.lineWidth = (l.size || 10) * (isActive ? 1.25 : 0.9);
     ctx.lineJoin = 'round';
     ctx.stroke();
 
     ctx.shadowBlur = 0;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = isActive ? 4 : 2;
     ctx.stroke();
 
     const c = getLayerCenter(l);
     const cx = c.x * W, cy = c.y * H;
-    const rippleR = 18 + ((t * 55) % 65);
-    ctx.beginPath();
-    ctx.arc(cx, cy, rippleR, 0, Math.PI * 2);
-    ctx.strokeStyle = l.color;
-    ctx.globalAlpha = prog * (1 - rippleR / 85);
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    if (l.label) {
-      ctx.globalAlpha = prog;
-      drawGlassTag(cx, cy - 36, '📌 ' + l.label, l.color, 26, true);
-    }
+    if (isActive) drawShockwavesAndSparks(cx, cy, l.color, t, elapsed);
+    if (l.label) drawGlassTag(cx, cy - 42, '📌 ' + l.label, l.color, 26, isActive);
   }
 
   else if (l.type === 'road' && l.points.length >= 2) {
@@ -594,8 +632,7 @@ function renderLayer(l, t) {
     const buildPath = () => {
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
-      let acc = 0;
-      let head = pts[0];
+      let acc = 0, head = pts[0];
       for (let i = 0; i < segLens.length; i++) {
         if (acc + segLens[i] <= drawLen) {
           ctx.lineTo(pts[i + 1].x, pts[i + 1].y);
@@ -616,113 +653,123 @@ function renderLayer(l, t) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.shadowColor = l.color;
-    ctx.shadowBlur = 28;
+    ctx.shadowBlur = isActive ? 36 : 12;
     ctx.strokeStyle = l.color;
-    ctx.lineWidth = (l.size || 14) * 1.45;
+    ctx.lineWidth = (l.size || 14) * (isActive ? 1.65 : 1.1);
     const head = buildPath();
     ctx.stroke();
 
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(4, (l.size || 14) * 0.42);
-    buildPath();
-    ctx.stroke();
+    // Animated flowing energy dashes along road when active
+    if (isActive) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.setLineDash([28, 36]);
+      ctx.lineDashOffset = -t * 140;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(5, (l.size || 14) * 0.48);
+      buildPath();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (prog < 0.99 && prog > 0.02) {
       ctx.beginPath();
-      ctx.arc(head.x, head.y, (l.size || 14) * 0.9, 0, Math.PI * 2);
+      ctx.arc(head.x, head.y, (l.size || 14) * 1.15, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.shadowColor = l.color;
-      ctx.shadowBlur = 22;
+      ctx.shadowBlur = 28;
       ctx.fill();
     }
 
-    if (l.label && prog > 0.35) {
+    if (l.label && prog > 0.25) {
       const mid = pts[Math.floor(pts.length / 2)];
-      ctx.globalAlpha = clamp((prog - 0.35) / 0.35, 0, 1);
-      drawGlassTag(mid.x, mid.y - 34, l.label, l.color, 24, true);
+      drawGlassTag(mid.x, mid.y - 38, l.label, l.color, 25, isActive);
     }
   }
 
   else if (l.type === 'radar' && l.points.length >= 1) {
     const cx = l.points[0].x * W;
     const cy = l.points[0].y * H;
-    const maxR = (l.radius || 0.26) * W * easeInOutCubic(prog);
+    const maxR = (l.radius || 0.26) * W * easeOutCubic(prog);
 
     const rg = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(12, maxR));
     rg.addColorStop(0, hexToRgba(l.color, 0.04));
-    rg.addColorStop(0.85, hexToRgba(l.color, 0.14));
-    rg.addColorStop(1, hexToRgba(l.color, 0.32));
+    rg.addColorStop(0.8, hexToRgba(l.color, isActive ? 0.16 : 0.08));
+    rg.addColorStop(1, hexToRgba(l.color, isActive ? 0.36 : 0.16));
     ctx.beginPath();
     ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
     ctx.fillStyle = rg;
     ctx.fill();
 
+    // Inner concentric ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * 0.55, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(l.color, 0.35);
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
     ctx.save();
-    ctx.setLineDash([18, 12]);
-    ctx.lineDashOffset = -t * 40;
+    ctx.setLineDash([20, 12]);
+    ctx.lineDashOffset = -t * 50;
     ctx.strokeStyle = l.color;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = isActive ? 6 : 3.5;
     ctx.shadowColor = l.color;
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = isActive ? 22 : 8;
     ctx.stroke();
     ctx.restore();
 
-    const ang = (t * 2.1) % (Math.PI * 2);
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, maxR, ang - 0.75, ang);
-    ctx.closePath();
-    ctx.fillStyle = hexToRgba(l.color, 0.24);
-    ctx.fill();
+    if (isActive) {
+      const ang = (t * 2.4) % (Math.PI * 2);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, maxR, ang - 0.85, ang);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(l.color, 0.28);
+      ctx.fill();
 
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 4;
-    ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+    }
 
-    if (l.label && prog > 0.4) {
-      drawGlassTag(cx, cy - maxR - 26, '📡 ' + l.label, l.color, 24, true);
+    if (l.label && prog > 0.35) {
+      drawGlassTag(cx, cy - maxR - 30, '📡 ' + l.label, l.color, 25, isActive);
     }
   }
 
   else if (l.type === 'poi' && l.points.length >= 1) {
     const px = l.points[0].x * W;
     const py = l.points[0].y * H;
-    const sc = easeOutBack(clamp(elapsed / 0.45, 0, 1));
+    const sc = easeOutBack(clamp(elapsed / 0.45, 0, 1)) * (isActive ? 1.15 : 0.92);
+
+    if (isActive) drawShockwavesAndSparks(px, py, l.color, t, elapsed);
 
     ctx.save();
     ctx.translate(px, py);
     ctx.scale(sc, sc);
 
     ctx.beginPath();
-    ctx.arc(0, 0, 26 + pulse * 14, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(l.color, 0.55);
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
-    ctx.fillStyle = '#0f172a';
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.fillStyle = '#09101f';
     ctx.shadowColor = l.color;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = isActive ? 28 : 10;
     ctx.fill();
-    ctx.lineWidth = 5;
+    ctx.lineWidth = isActive ? 6 : 4;
     ctx.strokeStyle = l.color;
     ctx.stroke();
 
     ctx.shadowBlur = 0;
-    ctx.font = '28px sans-serif';
+    ctx.font = '30px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(l.icon || '📍', 0, 2);
     ctx.restore();
 
     if (l.label) {
-      ctx.globalAlpha = clamp(elapsed / 0.35, 0, 1);
-      drawGlassTag(px, py - 56, l.label, l.color, 24, true);
+      drawGlassTag(px, py - 62, l.label, l.color, 25, isActive);
     }
   }
 
@@ -733,13 +780,13 @@ function renderLayer(l, t) {
     const curY = lerp(p0.y, p1.y, easeInOutCubic(prog));
 
     ctx.save();
-    ctx.setLineDash([22, 14]);
-    ctx.lineDashOffset = -t * 70;
+    ctx.setLineDash([24, 14]);
+    ctx.lineDashOffset = -t * 95;
     ctx.strokeStyle = l.color;
-    ctx.lineWidth = l.size || 10;
+    ctx.lineWidth = (l.size || 12) * (isActive ? 1.25 : 0.9);
     ctx.lineCap = 'round';
     ctx.shadowColor = l.color;
-    ctx.shadowBlur = 20;
+    ctx.shadowBlur = isActive ? 28 : 10;
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
     ctx.lineTo(curX, curY);
@@ -747,7 +794,7 @@ function renderLayer(l, t) {
     ctx.restore();
 
     const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-    const headLen = 30;
+    const headLen = isActive ? 36 : 26;
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = l.color;
     ctx.lineWidth = 4;
@@ -759,16 +806,18 @@ function renderLayer(l, t) {
     ctx.fill();
     ctx.stroke();
 
-    if (l.label && prog > 0.45) {
+    if (isActive && prog > 0.85) drawShockwavesAndSparks(p1.x, p1.y, l.color, t, Math.max(0, elapsed - 0.8));
+
+    if (l.label && prog > 0.35) {
       const mx = (p0.x + p1.x) * 0.5;
       const my = (p0.y + p1.y) * 0.5;
-      drawGlassTag(mx, my - 34, l.label, l.color, 26, true);
+      drawGlassTag(mx, my - 38, l.label, l.color, 26, isActive);
     }
   }
   ctx.restore();
 }
 
-/* STRICT EDGE-CLAMPED BADGE BOX (NEVER CLIPS LEFT/RIGHT/TOP/BOTTOM) */
+/* TIMED & EDGE-CLAMPED BADGES (Fade/Slide smoothly, never clutter at 00:00!) */
 function getBadgeBox(b) {
   const fs = b.fontSize || 32;
   ctx.save();
@@ -794,17 +843,32 @@ function getBadgeBox(b) {
   return { x, y, w: bw, h: bh, cx: x + bw / 2, cy: y + bh / 2 };
 }
 
-function renderBadges() {
+function renderBadges(t) {
+  const isLive = state.isPlaying || state.isExporting;
   state.badges.forEach(b => {
+    const st = typeof b.startTime === 'number' ? b.startTime : 0;
+    const en = typeof b.endTime === 'number' ? b.endTime : state.totalDuration;
+    let alpha = 1;
+    let slideY = 0;
+    if (isLive) {
+      if (t < st || t > en) return;
+      const fadeIn = clamp((t - st) / 0.35, 0, 1);
+      const fadeOut = clamp((en - t) / 0.35, 0, 1);
+      alpha = Math.min(fadeIn, fadeOut);
+      slideY = (1 - easeOutCubic(fadeIn)) * 22;
+    }
+
     const box = getBadgeBox(b);
     const fs = b.fontSize || 32;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.58)';
+    ctx.globalAlpha = alpha;
+    ctx.translate(0, slideY);
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 22;
     ctx.shadowOffsetY = 8;
 
     drawRoundedRect(ctx, box.x, box.y, box.w, box.h, 22);
-    ctx.fillStyle = `rgba(11, 15, 25, ${b.bgAlpha ?? 0.85})`;
+    ctx.fillStyle = `rgba(10, 14, 24, ${b.bgAlpha ?? 0.85})`;
     ctx.fill();
 
     ctx.shadowBlur = 0;
@@ -838,10 +902,9 @@ function renderBadges() {
 
 function renderDraftOverlay() {
   if (!state.draftPoints.length || state.isExporting) return;
-  const color = document.getElementById('drawColorInput').value || '#00e5ff';
+  const color = '#00e5ff';
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.fillStyle = color;
   ctx.lineWidth = 8;
   ctx.beginPath();
   state.draftPoints.forEach((p, idx) => {
@@ -871,12 +934,10 @@ function renderSafeZone() {
   ctx.fillRect(0, 0, W, H * 0.10);
   ctx.fillRect(0, H * 0.78, W, H * 0.22);
   ctx.fillRect(W * 0.84, H * 0.45, W * 0.16, H * 0.33);
-
   ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
   ctx.lineWidth = 3;
   ctx.setLineDash([12, 10]);
   ctx.strokeRect(24, H * 0.10, W - 48, H * 0.68);
-
   ctx.fillStyle = '#fca5a5';
   ctx.font = '700 24px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
@@ -886,11 +947,17 @@ function renderSafeZone() {
 
 function renderFrameAtTime(t) {
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#06090f';
-  ctx.fillRect(0, 0, W, H);
+  const inEarthIntro = !!(state.earthVideoEl && t < state.earthIntroDur);
+
+  if (!inEarthIntro && !state.mapImage) {
+    drawEmptyPlaceholder();
+    renderBadges(t);
+    renderSafeZone();
+    return;
+  }
 
   const cam = computeCameraAtTime(t);
-  const inEarthIntro = !!(state.earthVideoEl && t < state.earthIntroDur);
+  const activeLayer = (state.isPlaying || state.isExporting || state.spotlightEnabled) ? getActiveLayerAtTime(t) : null;
 
   ctx.save();
   ctx.translate(W / 2, H / 2);
@@ -901,41 +968,37 @@ function renderFrameAtTime(t) {
     drawCoverImage(state.earthVideoEl);
   } else if (state.mapImage) {
     ctx.save();
-    ctx.filter = `contrast(${state.mapContrast}) saturate(1.08)`;
+    ctx.filter = `contrast(${state.mapContrast}) saturate(1.06)`;
     drawCoverImage(state.mapImage);
     ctx.restore();
   }
 
-  if (state.mapDim > 0 && !inEarthIntro) {
-    ctx.fillStyle = `rgba(6, 10, 18, ${state.mapDim})`;
-    ctx.fillRect(0, 0, W, H);
-  }
-
   if (!inEarthIntro) {
-    state.layers.forEach(l => renderLayer(l, t));
+    // Dynamic Spotlight Scrim (darkens map around non-focused areas)
+    renderSpotlightScrim(activeLayer, t);
+
+    // Draw inactive layers first, then active layer on top so Spotlight pops!
+    state.layers.forEach(l => {
+      if (!activeLayer || l.id !== activeLayer.id) renderLayer(l, t, activeLayer);
+    });
+    if (activeLayer) renderLayer(activeLayer, t, activeLayer);
     renderDraftOverlay();
   }
   ctx.restore();
 
-  const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, H * 0.65);
+  // Subtle cinematic edge vignette
+  const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.36, W / 2, H / 2, H * 0.65);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.38)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.40)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
-  renderBadges();
+  renderBadges(t);
   renderSafeZone();
 }
 
-function hexToRgba(hex, alpha) {
-  const h = (hex || '#00e5ff').replace('#', '');
-  const num = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
-  const r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
-  return `rgba(${r},${g},${b},${alpha})`;
-}
-
 /* ==========================================================================
-   CANVAS POINTER INTERACTIONS (Drag Badges + Draw Polygons/Roads/POIs)
+   CANVAS POINTER INTERACTIONS
    ========================================================================== */
 function getNormCoords(evt) {
   const rect = canvas.getBoundingClientRect();
@@ -969,7 +1032,7 @@ canvas.addEventListener('pointerdown', evt => {
       const l = state.layers[i];
       if ((l.type === 'poi' || l.type === 'radar') && l.points.length) {
         const d = Math.hypot((pt.x - l.points[0].x) * W, (pt.y - l.points[0].y) * H);
-        if (d < 70) {
+        if (d < 72) {
           state.draggingPoiId = l.id;
           state.selectedLayerId = l.id;
           refreshLayerList();
@@ -983,33 +1046,32 @@ canvas.addEventListener('pointerdown', evt => {
     return;
   }
 
-  const label = document.getElementById('drawLabelInput').value.trim();
-  const color = document.getElementById('drawColorInput').value;
-  const size = parseInt(document.getElementById('drawSizeInput').value, 10) || 14;
-  const zoom = parseFloat(document.getElementById('drawZoomSelect').value) || 1.35;
-  const icon = document.getElementById('drawIconSelect').value;
+  const inQueue = state.queueIndex >= 0 && state.queueIndex < state.stepQueue.length;
+  const qStep = inQueue ? state.stepQueue[state.queueIndex] : null;
 
   if (state.tool === 'poi') {
-    addNewLayer({ type: 'poi', label: label || 'Tiện ích', icon, color, size, cameraZoom: zoom, points: [pt] });
-    advanceQueueStep();
+    if (inQueue) {
+      addNewLayer({ type: 'poi', label: qStep.label, icon: qStep.icon, color: qStep.color, size: qStep.size, cameraZoom: qStep.zoom, voice: qStep.voice, points: [pt] });
+      advanceQueueStep();
+    } else {
+      openLayerModal({ type: 'poi', color: '#34d399', size: 14, cameraZoom: 1.55, points: [pt] }, false);
+    }
     return;
   }
   if (state.tool === 'radar') {
-    addNewLayer({
-      type: 'radar', label: label || 'Bán kính 2km', color, size, cameraZoom: 1.05,
-      points: [pt], radius: clamp(size / 65, 0.14, 0.42)
-    });
-    advanceQueueStep();
+    if (inQueue) {
+      addNewLayer({ type: 'radar', label: qStep.label, color: qStep.color, size: qStep.size, cameraZoom: 1.05, voice: qStep.voice, points: [pt], radius: 0.27 });
+      advanceQueueStep();
+    } else {
+      openLayerModal({ type: 'radar', color: '#fbbf24', size: 18, cameraZoom: 1.05, points: [pt], radius: 0.27 }, false);
+    }
     return;
   }
   if (state.tool === 'arrow') {
     state.draftPoints.push(pt);
     updateDrawBar();
-    if (state.draftPoints.length === 2) {
-      finishDraftLayer();
-    } else {
-      renderFrameAtTime(state.currentTime);
-    }
+    if (state.draftPoints.length === 2) finishDraftLayer();
+    else renderFrameAtTime(state.currentTime);
     return;
   }
   state.draftPoints.push(pt);
@@ -1025,7 +1087,6 @@ canvas.addEventListener('pointermove', evt => {
     if (b) {
       b.x = clamp(pt.x - state.dragOffsetX, 0.04, 0.96);
       b.y = clamp(pt.y - state.dragOffsetY, 0.04, 0.96);
-      // Sync clamped center back so badge never sticks outside edge
       const box = getBadgeBox(b);
       b.x = box.cx / W;
       b.y = box.cy / H;
@@ -1048,12 +1109,13 @@ canvas.addEventListener('pointerup', () => {
 
 function addNewLayer(partial) {
   const baseStart = state.layers.length
-    ? Math.min(state.totalDuration - 2, Math.max(...state.layers.map(l => l.startTime)) + 2.2)
-    : (state.earthIntroDur || 0.4);
+    ? Math.min(state.totalDuration - 2, Math.max(...state.layers.map(l => l.startTime)) + 2.5)
+    : Math.max(0.4, state.earthIntroDur || 0.4);
   const layer = {
     id: uid(),
-    startTime: parseFloat(baseStart.toFixed(1)),
+    startTime: parseFloat(baseStart.toFixed(2)),
     duration: 3.0,
+    voice: '',
     ...partial
   };
   state.layers.push(layer);
@@ -1069,23 +1131,27 @@ function finishDraftLayer() {
     showToast(`Cần ít nhất ${minPts} điểm!`);
     return;
   }
-  const label = document.getElementById('drawLabelInput').value.trim();
-  const color = document.getElementById('drawColorInput').value;
-  const size = parseInt(document.getElementById('drawSizeInput').value, 10) || 14;
-  const zoom = parseFloat(document.getElementById('drawZoomSelect').value) || 1.35;
-  const defaultNames = { plot: 'LÔ ĐẤT', road: 'TUYẾN ĐƯỜNG', arrow: 'KHOẢNG CÁCH' };
-
-  addNewLayer({
-    type: state.tool,
-    label: label || defaultNames[state.tool] || 'Lớp mới',
-    color,
-    size,
-    cameraZoom: zoom,
-    points: [...state.draftPoints]
-  });
+  const ptsCopy = [...state.draftPoints];
   state.draftPoints = [];
   updateDrawBar();
-  advanceQueueStep();
+
+  const inQueue = state.queueIndex >= 0 && state.queueIndex < state.stepQueue.length;
+  if (inQueue) {
+    const qStep = state.stepQueue[state.queueIndex];
+    addNewLayer({
+      type: state.tool,
+      label: qStep.label,
+      color: qStep.color,
+      size: qStep.size,
+      cameraZoom: qStep.zoom,
+      voice: qStep.voice,
+      points: ptsCopy
+    });
+    advanceQueueStep();
+  } else {
+    const defColor = state.tool === 'plot' ? '#f59e0b' : (state.tool === 'arrow' ? '#38bdf8' : '#00e5ff');
+    openLayerModal({ type: state.tool, color: defColor, size: 14, cameraZoom: 1.35, points: ptsCopy }, false);
+  }
 }
 
 function updateDrawBar() {
@@ -1094,15 +1160,14 @@ function updateDrawBar() {
   const hint = document.getElementById('drawHint');
   const hints = {
     select: '',
-    plot: 'Chạm ≥3 góc lô đất rồi bấm "Xong nét"',
-    road: 'Chạm dọc tuyến đường rồi bấm "Xong nét"',
-    poi: 'Chạm 1 điểm trên bản đồ để ghim',
+    plot: 'Chấm ≥3 góc lô đất rồi bấm "Xong nét"',
+    road: 'Chấm dọc tuyến đường rồi bấm "Xong nét"',
+    poi: 'Chạm 1 điểm trên bản đồ để ghim tiện ích',
     radar: 'Chạm tâm lô đất để tạo vòng Radar',
     arrow: 'Chạm điểm đầu → điểm đích (2 điểm)'
   };
-  if (state.tool === 'select') {
-    hint.classList.add('hidden');
-  } else {
+  if (state.tool === 'select') hint.classList.add('hidden');
+  else {
     hint.textContent = hints[state.tool];
     hint.classList.remove('hidden');
   }
@@ -1115,7 +1180,7 @@ function updateDrawBar() {
 }
 
 /* ==========================================================================
-   UI LISTS: LAYERS & MOVABLE BADGES
+   UI LISTS: LAYERS & TIMED BADGES
    ========================================================================== */
 function refreshLayerList() {
   const wrap = document.getElementById('layerList');
@@ -1128,15 +1193,19 @@ function refreshLayerList() {
     div.className = 'layer-item' + (state.selectedLayerId === l.id ? ' selected' : '');
     div.innerHTML = `
       <div class="item-head">
-        <span>${idx + 1}. ${typeIcons[l.type] || '•'} <input type="text" value="${escapeHtml(l.label)}" data-f="label" style="width:140px;display:inline;padding:3px 6px;font-size:12px" /></span>
-        <button class="btn-danger btn-xs" data-del="1">✕</button>
+        <span>${idx + 1}. ${l.icon || typeIcons[l.type] || '•'} <b>${escapeHtml(l.label)}</b></span>
+        <div style="display:flex;gap:5px">
+          <button class="btn-ghost btn-xs" data-edit="1">✏️ Sửa</button>
+          <button class="btn-danger btn-xs" data-del="1">✕</button>
+        </div>
       </div>
       <div class="item-meta">
         <div><label class="lbl">Bắt đầu (s)</label><input type="number" step="0.1" min="0" value="${l.startTime}" data-f="startTime" /></div>
-        <div><label class="lbl">Camera Zoom</label><input type="number" step="0.05" min="1" max="2.5" value="${l.cameraZoom || 1.2}" data-f="cameraZoom" /></div>
+        <div><label class="lbl">Camera Zoom</label><input type="number" step="0.05" min="1" max="2.5" value="${l.cameraZoom || 1.3}" data-f="cameraZoom" /></div>
         <div><label class="lbl">Màu</label><input type="color" value="${l.color}" data-f="color" style="height:28px" /></div>
       </div>
     `;
+    div.querySelector('[data-edit]').onclick = () => openLayerModal(l, true);
     div.querySelector('[data-del]').onclick = () => {
       state.layers = state.layers.filter(x => x.id !== l.id);
       refreshLayerList();
@@ -1165,11 +1234,11 @@ function refreshBadgeList() {
         <button class="btn-danger btn-xs" data-del="1">✕</button>
       </div>
       <input type="text" value="${escapeHtml(b.text)}" placeholder="Dòng chính" data-f="text" />
-      <input type="text" value="${escapeHtml(b.sub || '')}" placeholder="Dòng phụ (bỏ trống nếu không cần)" data-f="sub" />
+      <input type="text" value="${escapeHtml(b.sub || '')}" placeholder="Dòng phụ (tùy chọn)" data-f="sub" />
       <div class="item-meta">
-        <div><label class="lbl">Cỡ chữ</label><input type="number" min="18" max="64" value="${b.fontSize || 32}" data-f="fontSize" /></div>
-        <div><label class="lbl">Mờ nền</label><input type="range" min="0.2" max="1" step="0.05" value="${b.bgAlpha ?? 0.85}" data-f="bgAlpha" /></div>
-        <div><label class="lbl">Màu viền</label><input type="color" value="${b.accent || '#f59e0b'}" data-f="accent" style="height:28px" /></div>
+        <div><label class="lbl">Hiện từ (s)</label><input type="number" step="0.2" min="0" value="${b.startTime ?? 0}" data-f="startTime" /></div>
+        <div><label class="lbl">Ẩn lúc (s)</label><input type="number" step="0.2" min="0" value="${b.endTime ?? state.totalDuration}" data-f="endTime" /></div>
+        <div><label class="lbl">Cỡ chữ</label><input type="number" min="18" max="64" value="${b.fontSize || 30}" data-f="fontSize" /></div>
       </div>
     `;
     div.querySelector('[data-del]').onclick = () => {
@@ -1180,7 +1249,7 @@ function refreshBadgeList() {
     div.querySelectorAll('input').forEach(inp => {
       inp.oninput = () => {
         const f = inp.dataset.f;
-        b[f] = (f === 'fontSize' || f === 'bgAlpha') ? parseFloat(inp.value) : inp.value;
+        b[f] = ['startTime', 'endTime', 'fontSize'].includes(f) ? (parseFloat(inp.value) || 0) : inp.value;
         state.selectedBadgeId = b.id;
         renderFrameAtTime(state.currentTime);
       };
@@ -1189,125 +1258,262 @@ function refreshBadgeList() {
   });
 }
 
-function escapeHtml(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+/* ==========================================================================
+   GEMINI API AUDIO SYNC (Listens to MP3 -> Aligns exact startTime per layer!)
+   ========================================================================== */
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function runGeminiAudioSync() {
+  const statusEl = document.getElementById('aiSyncStatus');
+  const btn = document.getElementById('btnAiAudioSync');
+  const apiKey = document.getElementById('geminiApiKeyInput').value.trim();
+  const chosenModel = document.getElementById('geminiModelSelect').value;
+
+  if (!apiKey) {
+    statusEl.innerHTML = '⚠️ Vui lòng nhập <b>Gemini API Key</b> trước.';
+    showToast('Chưa nhập Gemini API Key!');
+    return;
+  }
+  localStorage.setItem('bds_gemini_key', apiKey);
+
+  if (!state.audioFileRaw || !state.audioBuffer) {
+    statusEl.innerHTML = '⚠️ Hãy nạp file giọng đọc (.mp3/.wav) ở phía trên trước.';
+    showToast('Chưa nạp file giọng đọc!');
+    return;
+  }
+  if (!state.layers.length) {
+    statusEl.innerHTML = '⚠️ Hãy vẽ hoặc nạp ít nhất 1 điểm/đường trên bản đồ trước.';
+    showToast('Chưa có lớp vẽ nào!');
+    return;
+  }
+
+  btn.disabled = true;
+  statusEl.innerHTML = '⏳ Đang gửi file giọng đọc cho Gemini AI nghe & bắt chính xác mốc giây từng điểm...';
+
+  try {
+    const b64 = await fileToBase64(state.audioFileRaw);
+    const mime = state.audioFileRaw.type || 'audio/mp3';
+    const rawDur = state.audioBuffer.duration;
+    const speed = state.audioSpeed || 1.0;
+    const effDur = rawDur / speed;
+    const introOffset = state.earthVideoEl ? state.earthIntroDur : 0;
+
+    const outline = state.layers.map((l, i) => ({
+      index: i,
+      type: l.type,
+      label: l.label,
+      expectedVoice: l.voice || l.label
+    }));
+
+    const prompt = `Listen carefully to this Vietnamese real-estate voiceover audio (original audio length: ${rawDur.toFixed(2)}s).
+Find the EXACT timestamp (in seconds of the ORIGINAL audio file, from 0.0 to ${rawDur.toFixed(2)}) when the speaker STARTS mentioning each of these ${outline.length} map landmarks/features in order:
+
+${JSON.stringify(outline)}
+
+Return ONLY a valid JSON array (no markdown fences) with EXACTLY ${outline.length} objects:
+[
+  { "index": 0, "audioStartSec": 0.4 }
+]
+Rules:
+- "audioStartSec" MUST be strictly increasing (step i+1 >= step i + 0.8s) and match the exact spoken moment in the original audio.
+- Step 0 starts right when the narrator starts describing the first feature (usually 0.2s - 1.5s).`;
+
+    const payloadBody = JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+    });
+
+    const candidates = [chosenModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite']
+      .filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+
+    let data = null;
+    let lastErr = '';
+    for (let i = 0; i < candidates.length; i++) {
+      const m = candidates[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadBody });
+      if (resp.ok) {
+        data = await resp.json();
+        break;
+      }
+      const errTxt = await resp.text();
+      lastErr = `HTTP ${resp.status}: ${errTxt.slice(0, 180)}`;
+      if (resp.status !== 404) break;
+    }
+
+    if (!data) throw new Error(lastErr || 'Không kết nối được Gemini API.');
+    const rawText = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text) || '';
+    const parsed = JSON.parse(rawText.replace(/```json|```/g, '').trim());
+    if (!Array.isArray(parsed) || !parsed.length) throw new Error('AI không trả về mảng mốc giây.');
+
+    parsed.forEach(item => {
+      const idx = parseInt(item.index, 10);
+      if (!isNaN(idx) && state.layers[idx]) {
+        const scaled = (parseFloat(item.audioStartSec) || 0) / speed;
+        const clamped = clamp(Math.max(introOffset + 0.1, scaled), 0.1, Math.max(1, effDur - 1.2));
+        state.layers[idx].startTime = parseFloat(clamped.toFixed(2));
+      }
+    });
+
+    // Ensure strictly ascending order
+    for (let i = 1; i < state.layers.length; i++) {
+      if (state.layers[i].startTime <= state.layers[i - 1].startTime + 0.5) {
+        state.layers[i].startTime = parseFloat((state.layers[i - 1].startTime + 0.8).toFixed(2));
+      }
+    }
+
+    refreshLayerList();
+    renderFrameAtTime(0);
+    statusEl.innerHTML = `✅ <b>AI đã khớp xong ${state.layers.length} điểm theo đúng giọng đọc!</b> Bấm <b>▶ Phát</b> kiểm tra ngay.`;
+    showToast('AI đã khớp camera & Spotlight theo giọng đọc!');
+  } catch (err) {
+    statusEl.innerHTML = `⚠️ Lỗi AI Sync: ${escapeHtml(err.message || err)}`;
+    showToast('Lỗi AI Sync: ' + (err.message || err));
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ==========================================================================
-   PLAYBACK, GOOGLE EARTH VIDEO SEEK & TAP-TO-SYNC
+   ORGANIC CINEMA SFX ENGINE (Warm Filtered Pink Noise + Sub-Bass + Reverb)
    ========================================================================== */
-function seekToTime(t) {
-  state.currentTime = clamp(t, 0, state.totalDuration);
-  document.getElementById('seekBar').value = state.currentTime;
-  document.getElementById('timeDisplay').textContent = `${state.currentTime.toFixed(1)}s / ${state.totalDuration.toFixed(1)}s`;
-  if (state.earthVideoEl && state.currentTime < state.earthIntroDur) {
-    state.earthVideoEl.currentTime = state.currentTime;
+function ensureAudioCtx() {
+  if (!state.audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) state.audioCtx = new AC();
   }
-  renderFrameAtTime(state.currentTime);
+  return state.audioCtx;
 }
 
-function startPlayback(fromTapSync = false) {
-  stopPlayback();
-  state.isPlaying = true;
-  document.getElementById('btnPlayPause').textContent = '⏸ Dừng';
-  if (state.currentTime >= state.totalDuration - 0.1 || fromTapSync) {
-    state.currentTime = 0;
-  }
-  state.playStartOffset = state.currentTime;
-  state.playStartPerf = performance.now();
-
-  if (state.earthVideoEl && state.currentTime < state.earthIntroDur) {
-    state.earthVideoEl.currentTime = state.currentTime;
-    state.earthVideoEl.play().catch(() => {});
-  }
-
-  if (state.audioBuffer) {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!state.audioCtx) state.audioCtx = new AC();
-      if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
-      const src = state.audioCtx.createBufferSource();
-      src.buffer = state.audioBuffer;
-      src.playbackRate.value = state.audioSpeed;
-      src.connect(state.audioCtx.destination);
-      src.start(0, state.currentTime * state.audioSpeed);
-      state.audioSource = src;
-    } catch (e) {}
-  }
-
-  const tick = () => {
-    if (!state.isPlaying) return;
-    const elapsed = (performance.now() - state.playStartPerf) / 1000;
-    state.currentTime = state.playStartOffset + elapsed;
-    if (state.currentTime >= state.totalDuration) {
-      stopPlayback();
-      seekToTime(state.totalDuration);
-      return;
+function createSoftReverbNode(ac, duration = 0.72, decay = 2.6) {
+  const rate = ac.sampleRate;
+  const len = Math.floor(rate * duration);
+  const impulse = ac.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = impulse.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, decay);
+      const white = Math.random() * 2 - 1;
+      lp = lp * 0.72 + white * 0.28;
+      d[i] = lp * env;
     }
-    if (state.earthVideoEl && state.currentTime >= state.earthIntroDur && !state.earthVideoEl.paused) {
-      state.earthVideoEl.pause();
-    }
-    document.getElementById('seekBar').value = state.currentTime;
-    document.getElementById('timeDisplay').textContent = `${state.currentTime.toFixed(1)}s / ${state.totalDuration.toFixed(1)}s`;
-    renderFrameAtTime(state.currentTime);
-    state.rafId = requestAnimationFrame(tick);
-  };
-  state.rafId = requestAnimationFrame(tick);
+  }
+  const conv = ac.createConvolver();
+  conv.buffer = impulse;
+  return conv;
 }
 
-function stopPlayback() {
-  state.isPlaying = false;
-  if (state.rafId) cancelAnimationFrame(state.rafId);
-  if (state.audioSource) {
-    try { state.audioSource.stop(); } catch (e) {}
-    state.audioSource = null;
-  }
-  if (state.earthVideoEl && !state.earthVideoEl.paused) state.earthVideoEl.pause();
-  document.getElementById('btnPlayPause').textContent = '▶ Phát';
-  if (state.isTapSyncing) {
-    state.isTapSyncing = false;
-    document.getElementById('btnTapMark').classList.add('hidden');
-  }
+function buildSfxBus(ac, masterDest) {
+  const dry = ac.createGain(); dry.gain.value = 0.85;
+  const wet = ac.createGain(); wet.gain.value = 0.38;
+  const rev = createSoftReverbNode(ac, 0.75, 2.7);
+  dry.connect(masterDest);
+  rev.connect(wet);
+  wet.connect(masterDest);
+  const input = ac.createGain();
+  input.connect(dry);
+  input.connect(rev);
+  return input;
 }
 
-/* ==========================================================================
-   AUDIO MIXING & PROCEDURAL UI SFX (Broadcast Normalized)
-   ========================================================================== */
-function scheduleSfx(oac, dest, time, type, vol) {
-  if (time < 0) return;
-  const g = oac.createGain();
-  g.connect(dest);
-  const osc = oac.createOscillator();
-  osc.connect(g);
+function addWarmAirSweep(ac, dest, t, dur, fStart, fPeak, fEnd, qVal, gainVal) {
+  const len = Math.max(120, Math.floor(ac.sampleRate * dur));
+  const buf = ac.createBuffer(1, len, ac.sampleRate);
+  const d = buf.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.997 * b0 + w * 0.029;
+    b1 = 0.985 * b1 + w * 0.032;
+    b2 = 0.950 * b2 + w * 0.048;
+    const pink = (b0 + b1 + b2 + w * 0.14) * 0.55;
+    const env = Math.pow(Math.sin((i / len) * Math.PI), 1.35);
+    d[i] = pink * env;
+  }
+  const src = ac.createBufferSource(); src.buffer = buf;
+  const flt = ac.createBiquadFilter(); flt.type = 'bandpass'; flt.Q.value = qVal;
+  flt.frequency.setValueAtTime(fStart, t);
+  flt.frequency.exponentialRampToValueAtTime(fPeak, t + dur * 0.45);
+  flt.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(gainVal, t + dur * 0.28);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(flt); flt.connect(g); g.connect(dest);
+  src.start(t); src.stop(t + dur + 0.04);
+}
 
-  if (type === 'radar') {
+function addCushionedThud(ac, dest, t, startHz, endHz, dur, gainVal) {
+  const osc = ac.createOscillator(), g = ac.createGain();
+  const lp = ac.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 240;
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(startHz, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(28, endHz), t + dur);
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(gainVal, t + 0.022);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(lp); lp.connect(g); g.connect(dest);
+  osc.start(t); osc.stop(t + dur + 0.03);
+}
+
+function addWarmChime(ac, dest, t, freqs, gainVal) {
+  freqs.forEach((hz, idx) => {
+    const osc = ac.createOscillator(), g = ac.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, time);
-    osc.frequency.exponentialRampToValueAtTime(1040, time + 0.18);
-    g.gain.setValueAtTime(0.001, time);
-    g.gain.linearRampToValueAtTime(vol * 0.25, time + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, time + 0.35);
-    osc.start(time);
-    osc.stop(time + 0.38);
-  } else if (type === 'poi') {
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(660, time);
-    osc.frequency.exponentialRampToValueAtTime(1180, time + 0.09);
-    g.gain.setValueAtTime(0.001, time);
-    g.gain.linearRampToValueAtTime(vol * 0.28, time + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
-    osc.start(time);
-    osc.stop(time + 0.2);
+    const start = t + idx * 0.045;
+    osc.frequency.setValueAtTime(hz, start);
+    g.gain.setValueAtTime(0.0005, start);
+    g.gain.linearRampToValueAtTime(gainVal * (idx === 0 ? 0.22 : 0.14), start + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0004, start + 0.42);
+    osc.connect(g); g.connect(dest);
+    osc.start(start); osc.stop(start + 0.45);
+  });
+}
+
+function scheduleOrganicSfx(ac, dest, reverbBus, time, type, vol) {
+  if (time < 0 || vol <= 0.01) return;
+  const out = reverbBus || dest;
+  const v = clamp(vol, 0, 1.4);
+
+  if (type === 'plot') {
+    // Deep cinematic focus lock-on: warm air whoosh + deep sub-bass impact
+    addWarmAirSweep(ac, out, Math.max(0, time - 0.12), 0.36, 140, 680, 130, 1.1, 0.38 * v);
+    addCushionedThud(ac, dest, time, 118, 36, 0.34, 0.46 * v);
+  } else if (type === 'road' || type === 'arrow') {
+    // Smooth flycam directional whoosh + subtle soft shimmer
+    addWarmAirSweep(ac, out, Math.max(0, time - 0.08), 0.48, 180, 1150, 260, 1.3, 0.44 * v);
+    addCushionedThud(ac, dest, time, 88, 42, 0.22, 0.24 * v);
+  } else if (type === 'radar') {
+    // Warm sonar sweep + low air breath
+    addWarmAirSweep(ac, out, time, 0.55, 220, 920, 300, 1.6, 0.32 * v);
+    addWarmChime(ac, out, time + 0.05, [392, 587.3], 0.38 * v);
   } else {
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(180, time);
-    osc.frequency.exponentialRampToValueAtTime(420, time + 0.22);
-    g.gain.setValueAtTime(0.001, time);
-    g.gain.linearRampToValueAtTime(vol * 0.24, time + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
-    osc.start(time);
-    osc.stop(time + 0.3);
+    // POI: subtle air pan + warm resonant double chime (zero electronic beep!)
+    addWarmAirSweep(ac, out, Math.max(0, time - 0.08), 0.26, 260, 980, 280, 1.4, 0.26 * v);
+    addCushionedThud(ac, dest, time, 180, 82, 0.14, 0.22 * v);
+    addWarmChime(ac, out, time + 0.02, [523.25, 659.25], 0.34 * v);
   }
+}
+
+function testOrganicSfx() {
+  const ac = ensureAudioCtx();
+  if (!ac) return;
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
+  if (!state.liveSfxBus) state.liveSfxBus = buildSfxBus(ac, ac.destination);
+  const now = ac.currentTime + 0.05;
+  scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now, 'plot', state.sfxVolume);
+  scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now + 0.65, 'road', state.sfxVolume);
+  scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, now + 1.35, 'poi', state.sfxVolume);
+  showToast('Đang phát thử SFX Điện ảnh (Sub-Bass + Whoosh + Chime vang)...');
 }
 
 async function renderMixedAudioOffline(totalDuration) {
@@ -1329,6 +1535,7 @@ async function renderMixedAudioOffline(totalDuration) {
   master.connect(comp);
   comp.connect(makeup);
   makeup.connect(oac.destination);
+  const sfxBus = buildSfxBus(oac, master);
 
   if (state.audioBuffer) {
     const src = oac.createBufferSource();
@@ -1338,12 +1545,121 @@ async function renderMixedAudioOffline(totalDuration) {
     src.start(0);
   }
 
+  if (state.bgmBuffer && state.bgmVolume > 0.005) {
+    const bgmSrc = oac.createBufferSource();
+    bgmSrc.buffer = state.bgmBuffer;
+    bgmSrc.loop = true;
+    const bgmG = oac.createGain();
+    bgmG.gain.value = state.bgmVolume;
+    bgmSrc.connect(bgmG);
+    bgmG.connect(master);
+    bgmSrc.start(0, 0, totalDuration);
+  }
+
   if (state.sfxEnabled && state.sfxVolume > 0.01) {
     state.layers.forEach(l => {
-      scheduleSfx(oac, master, l.startTime, l.type, state.sfxVolume);
+      scheduleOrganicSfx(oac, master, sfxBus, l.startTime, l.type, state.sfxVolume);
     });
   }
   return await oac.startRendering();
+}
+
+/* ==========================================================================
+   PLAYBACK & TAP-TO-SYNC
+   ========================================================================== */
+function seekToTime(t) {
+  state.currentTime = clamp(t, 0, state.totalDuration);
+  document.getElementById('seekBar').value = state.currentTime;
+  document.getElementById('timeDisplay').textContent = `${state.currentTime.toFixed(1)}s / ${state.totalDuration.toFixed(1)}s`;
+  if (state.earthVideoEl && state.currentTime < state.earthIntroDur) {
+    state.earthVideoEl.currentTime = state.currentTime;
+  }
+  renderFrameAtTime(state.currentTime);
+}
+
+function startPlayback(fromTapSync = false) {
+  stopPlayback();
+  state.isPlaying = true;
+  document.getElementById('btnPlayPause').textContent = '⏸ Dừng';
+  if (state.currentTime >= state.totalDuration - 0.1 || fromTapSync) state.currentTime = 0;
+  state.playStartOffset = state.currentTime;
+  state.playStartPerf = performance.now();
+
+  if (state.earthVideoEl && state.currentTime < state.earthIntroDur) {
+    state.earthVideoEl.currentTime = state.currentTime;
+    state.earthVideoEl.play().catch(() => {});
+  }
+
+  const ac = ensureAudioCtx();
+  if (ac) {
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    if (!state.liveSfxBus) state.liveSfxBus = buildSfxBus(ac, ac.destination);
+    if (state.audioBuffer) {
+      try {
+        const src = ac.createBufferSource();
+        src.buffer = state.audioBuffer;
+        src.playbackRate.value = state.audioSpeed;
+        src.connect(ac.destination);
+        src.start(0, state.currentTime * state.audioSpeed);
+        state.audioSource = src;
+      } catch (e) {}
+    }
+    if (state.bgmBuffer && state.bgmVolume > 0.005) {
+      try {
+        const bSrc = ac.createBufferSource();
+        bSrc.buffer = state.bgmBuffer;
+        bSrc.loop = true;
+        const g = ac.createGain(); g.gain.value = state.bgmVolume;
+        bSrc.connect(g); g.connect(ac.destination);
+        bSrc.start(0, state.currentTime % state.bgmBuffer.duration);
+        state.bgmSource = bSrc;
+      } catch (e) {}
+    }
+  }
+
+  let lastSfxTriggeredIdx = -1;
+  const sortedLayers = [...state.layers].sort((a, b) => a.startTime - b.startTime);
+
+  const tick = () => {
+    if (!state.isPlaying) return;
+    const elapsed = (performance.now() - state.playStartPerf) / 1000;
+    state.currentTime = state.playStartOffset + elapsed;
+    if (state.currentTime >= state.totalDuration) {
+      stopPlayback();
+      seekToTime(state.totalDuration);
+      return;
+    }
+    if (state.earthVideoEl && state.currentTime >= state.earthIntroDur && !state.earthVideoEl.paused) {
+      state.earthVideoEl.pause();
+    }
+    // Live SFX preview during playback
+    if (state.sfxEnabled && ac && state.liveSfxBus) {
+      for (let i = lastSfxTriggeredIdx + 1; i < sortedLayers.length; i++) {
+        if (state.currentTime >= sortedLayers[i].startTime && sortedLayers[i].startTime >= state.playStartOffset) {
+          scheduleOrganicSfx(ac, ac.destination, state.liveSfxBus, ac.currentTime, sortedLayers[i].type, state.sfxVolume);
+          lastSfxTriggeredIdx = i;
+        }
+      }
+    }
+    document.getElementById('seekBar').value = state.currentTime;
+    document.getElementById('timeDisplay').textContent = `${state.currentTime.toFixed(1)}s / ${state.totalDuration.toFixed(1)}s`;
+    renderFrameAtTime(state.currentTime);
+    state.rafId = requestAnimationFrame(tick);
+  };
+  state.rafId = requestAnimationFrame(tick);
+}
+
+function stopPlayback() {
+  state.isPlaying = false;
+  if (state.rafId) cancelAnimationFrame(state.rafId);
+  if (state.audioSource) { try { state.audioSource.stop(); } catch (e) {} state.audioSource = null; }
+  if (state.bgmSource) { try { state.bgmSource.stop(); } catch (e) {} state.bgmSource = null; }
+  if (state.earthVideoEl && !state.earthVideoEl.paused) state.earthVideoEl.pause();
+  document.getElementById('btnPlayPause').textContent = '▶ Phát';
+  if (state.isTapSyncing) {
+    state.isTapSyncing = false;
+    document.getElementById('btnTapMark').classList.add('hidden');
+  }
 }
 
 /* ==========================================================================
@@ -1437,7 +1753,7 @@ async function exportMp41080p() {
   fill.style.width = '0%';
 
   try {
-    txt.textContent = 'Bước 1/3: Trộn âm thanh chuẩn Broadcast...';
+    txt.textContent = 'Bước 1/3: Trộn giọng đọc + SFX Điện ảnh + BGM...';
     let mixedAudio = null;
     let includeAudio = false;
     try {
@@ -1499,13 +1815,11 @@ async function exportMp41080p() {
     await videoEncoder.flush();
     videoEncoder.close();
 
-    if (includeAudio && mixedAudio) {
-      await encodeAudioBufferToAac(mixedAudio, muxer);
-    }
+    if (includeAudio && mixedAudio) await encodeAudioBufferToAac(mixedAudio, muxer);
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v2.1_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.0_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -1527,7 +1841,7 @@ async function exportMp41080p() {
 }
 
 /* ==========================================================================
-   WIRE UP DOM EVENTS & BOOT
+   DOM BOOT & EVENT WIRING
    ========================================================================== */
 function captureEarthFreezeFrame() {
   if (!state.earthVideoEl) return;
@@ -1546,6 +1860,10 @@ function captureEarthFreezeFrame() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Restore saved Gemini API key
+  const savedKey = localStorage.getItem('bds_gemini_key');
+  if (savedKey) document.getElementById('geminiApiKeyInput').value = savedKey;
+
   // Tabs
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.onclick = () => {
@@ -1562,26 +1880,26 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('btnFinishDraw').onclick = finishDraftLayer;
-  document.getElementById('btnUndoPoint').onclick = () => {
-    state.draftPoints.pop();
-    updateDrawBar();
-    renderFrameAtTime(state.currentTime);
-  };
-  document.getElementById('btnCancelDraw').onclick = () => {
-    state.draftPoints = [];
-    updateDrawBar();
-    renderFrameAtTime(state.currentTime);
-  };
+  document.getElementById('btnUndoPoint').onclick = () => { state.draftPoints.pop(); updateDrawBar(); renderFrameAtTime(state.currentTime); };
+  document.getElementById('btnCancelDraw').onclick = () => { state.draftPoints = []; updateDrawBar(); renderFrameAtTime(state.currentTime); };
+
+  // Modal events
+  document.querySelectorAll('.emoji-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.emoji-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.modalSelectedEmoji = btn.dataset.emoji;
+    };
+  });
+  document.getElementById('btnModalCancel').onclick = closeLayerModal;
+  document.getElementById('btnModalSave').onclick = saveLayerModal;
 
   // Queue controls
   document.getElementById('btnSkipQueueStep').onclick = advanceQueueStep;
   document.getElementById('btnExitQueue').onclick = () => exitStepQueue(false);
 
-  // JSON Script Controls
-  document.getElementById('btnLoadSampleJson').onclick = () => {
-    document.getElementById('jsonScriptInput').value = JSON.stringify(SAMPLE_JSON, null, 2);
-    showToast('Đã điền sẵn JSON kịch bản mẫu!');
-  };
+  // JSON controls
+  document.getElementById('btnClearJson').onclick = () => { document.getElementById('jsonScriptInput').value = ''; };
   document.getElementById('btnApplyJson').onclick = applyJsonScript;
   document.getElementById('btnCopyVoiceText').onclick = async () => {
     let voices = state.lastLoadedVoices;
@@ -1594,33 +1912,27 @@ document.addEventListener('DOMContentLoaded', () => {
         if (arr.length) voices = arr.map(s => s.voice).filter(Boolean);
       }
     } catch (e) {}
-    if (!voices.length) {
-      showToast('Không tìm thấy trường "voice" trong JSON!');
-      return;
-    }
+    if (!voices.length) { showToast('Không tìm thấy trường "voice" trong JSON!'); return; }
     const text = voices.join('\n\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('Đã copy lời thoại sạch để dán vào ElevenLabs!');
-    } catch (e) {
-      document.getElementById('jsonStatus').textContent = text;
-      showToast('Đã hiện lời thoại bên dưới để bạn sao chép!');
-    }
+    try { await navigator.clipboard.writeText(text); showToast('Đã copy lời thoại sạch để dán vào ElevenLabs!'); }
+    catch (e) { document.getElementById('jsonStatus').textContent = text; showToast('Đã hiện lời thoại bên dưới!'); }
   };
 
+  // Top toggles
   document.getElementById('btnSafeZone').onclick = e => {
     state.showSafeZone = !state.showSafeZone;
     e.currentTarget.classList.toggle('active', state.showSafeZone);
     renderFrameAtTime(state.currentTime);
   };
-  document.getElementById('btnDemoReset').onclick = loadDemoProject;
+  document.getElementById('btnPreviewMode').onclick = e => {
+    state.spotlightEnabled = !state.spotlightEnabled;
+    e.currentTarget.classList.toggle('active', state.spotlightEnabled);
+    renderFrameAtTime(state.currentTime);
+  };
 
   // Playback
   document.getElementById('btnPlayPause').onclick = () => state.isPlaying ? stopPlayback() : startPlayback();
-  document.getElementById('seekBar').oninput = e => {
-    stopPlayback();
-    seekToTime(parseFloat(e.target.value));
-  };
+  document.getElementById('seekBar').oninput = e => { stopPlayback(); seekToTime(parseFloat(e.target.value)); };
 
   // Google Earth Video Upload
   document.getElementById('inputEarthVideo').onchange = async e => {
@@ -1684,8 +1996,9 @@ document.addEventListener('DOMContentLoaded', () => {
     img.src = URL.createObjectURL(file);
   };
 
-  document.getElementById('mapDimRange').oninput = e => {
-    state.mapDim = parseFloat(e.target.value);
+  document.getElementById('spotlightDimRange').oninput = e => {
+    state.spotlightDim = parseFloat(e.target.value);
+    document.getElementById('spotDimVal').textContent = Math.round(state.spotlightDim * 100) + '%';
     renderFrameAtTime(state.currentTime);
   };
   document.getElementById('mapContrastRange').oninput = e => {
@@ -1693,23 +2006,38 @@ document.addEventListener('DOMContentLoaded', () => {
     renderFrameAtTime(state.currentTime);
   };
 
-  // Audio Upload
+  // Audio Upload (stores raw file for Gemini AI Audio Sync!)
   document.getElementById('inputAudioFile').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
+    state.audioFileRaw = file;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!state.audioCtx) state.audioCtx = new AC();
+      const ac = ensureAudioCtx();
       const buf = await file.arrayBuffer();
-      state.audioBuffer = await state.audioCtx.decodeAudioData(buf);
+      state.audioBuffer = await ac.decodeAudioData(buf);
       const effDur = parseFloat((state.audioBuffer.duration / state.audioSpeed).toFixed(1));
       state.totalDuration = Math.max(5, effDur);
       document.getElementById('totalDurationInput').value = state.totalDuration;
       document.getElementById('seekBar').max = state.totalDuration;
       document.getElementById('audioFileLabel').textContent = `✅ ${file.name} (${effDur}s)`;
-      showToast(`Đã nạp giọng đọc (${effDur}s)!`);
+      showToast(`Đã nạp giọng (${effDur}s) — Bấm 🤖 AI Nghe Giọng để khớp!`);
     } catch (err) {
       showToast('Không đọc được file âm thanh này!');
+    }
+  };
+
+  // BGM Upload
+  document.getElementById('inputBgmFile').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const ac = ensureAudioCtx();
+      const buf = await file.arrayBuffer();
+      state.bgmBuffer = await ac.decodeAudioData(buf);
+      document.getElementById('bgmFileLabel').textContent = '✅ BGM: ' + file.name;
+      showToast('Đã nạp nhạc nền!');
+    } catch (err) {
+      showToast('Không đọc được file nhạc nền!');
     }
   };
 
@@ -1731,16 +2059,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('sfxEnableCheck').onchange = e => { state.sfxEnabled = e.target.checked; };
   document.getElementById('sfxVolRange').oninput = e => { state.sfxVolume = parseFloat(e.target.value); };
+  document.getElementById('bgmVolRange').oninput = e => { state.bgmVolume = parseFloat(e.target.value); };
+  document.getElementById('btnTestSfx').onclick = testOrganicSfx;
+
+  // Gemini AI Audio Sync
+  document.getElementById('btnAiAudioSync').onclick = runGeminiAudioSync;
 
   // Tap-to-Sync
   document.getElementById('btnStartTapSync').onclick = () => {
-    if (!state.layers.length) { showToast('Hãy vẽ ít nhất 1 lớp trên bản đồ trước!'); return; }
+    if (!state.layers.length) { showToast('Hãy vẽ ít nhất 1 điểm trên bản đồ trước!'); return; }
     state.isTapSyncing = true;
     state.tapSyncIndex = 0;
-    const tapBtn = document.getElementById('btnTapMark');
-    tapBtn.classList.remove('hidden');
+    document.getElementById('btnTapMark').classList.remove('hidden');
     document.getElementById('tapNextName').textContent = state.layers[0].label;
-    document.getElementById('syncStatus').textContent = 'Đang phát... Nghe tới đâu bấm nút xanh bên trên tới đó!';
+    document.getElementById('syncStatus').textContent = 'Đang phát... Nghe tới đâu bấm nút xanh tới đó!';
     startPlayback(true);
   };
 
@@ -1753,28 +2085,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (state.tapSyncIndex < state.layers.length) {
       document.getElementById('tapNextName').textContent = state.layers[state.tapSyncIndex].label;
     } else {
-      document.getElementById('syncStatus').textContent = '✅ Đã khóa xong toàn bộ nhịp các lớp!';
+      document.getElementById('syncStatus').textContent = '✅ Đã khóa xong toàn bộ nhịp!';
       document.getElementById('btnTapMark').classList.add('hidden');
       state.isTapSyncing = false;
-      showToast('Đã khớp nhịp toàn bộ lớp vẽ với giọng đọc!');
+      showToast('Đã khớp nhịp toàn bộ lớp vẽ!');
     }
   };
 
-  document.getElementById('btnAutoDistribute').onclick = () => {
-    autoDistributeLayers();
-    showToast('Đã chia đều thời điểm xuất hiện các lớp!');
-  };
-
-  document.getElementById('btnClearLayers').onclick = () => {
-    state.layers = [];
-    refreshLayerList();
-    renderFrameAtTime(state.currentTime);
-  };
+  document.getElementById('btnAutoDistribute').onclick = () => { autoDistributeLayers(); showToast('Đã chia đều mốc giây!'); };
+  document.getElementById('btnClearLayers').onclick = () => { state.layers = []; refreshLayerList(); renderFrameAtTime(state.currentTime); };
 
   document.getElementById('btnAddBadge').onclick = () => {
     const nb = {
-      id: uid(), text: '📍 Thông tin mới', sub: 'Kéo thả để né lô đất',
-      x: 0.5, y: 0.5, fontSize: 30, bgAlpha: 0.85, accent: '#00e5ff'
+      id: uid(), text: 'Thông tin nổi bật', sub: 'Kéo thả để đặt vị trí',
+      x: 0.5, y: 0.25, fontSize: 30, bgAlpha: 0.85, accent: '#00e5ff',
+      startTime: 0, endTime: state.totalDuration
     };
     state.badges.push(nb);
     state.selectedBadgeId = nb.id;
@@ -1784,6 +2109,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnExportMp4').onclick = exportMp41080p;
 
-  // Boot with Demo ready
-  loadDemoProject();
+  // Clean startup render (NO fake demo!)
+  renderFrameAtTime(0);
 });
