@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>BĐS Map Studio v2.0 — Video Đất Nền 1080p MP4</title>
+  <title>BĐS Map Studio v2.1 — Video Đất Nền 1080p MP4</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -15,8 +15,8 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1>BĐS Map Studio <span class="ver">v2.0</span></h1>
-        <p>Vẽ bản đồ • Camera lia theo thoại • Xuất MP4 1080×1920</p>
+        <h1>BĐS Map Studio <span class="ver">v2.1</span></h1>
+        <p>JSON Kịch bản • Chấm điểm • Xuất MP4 1080×1920</p>
       </div>
     </div>
     <div class="top-actions">
@@ -26,21 +26,35 @@
   </header>
 
   <main class="workspace">
-    <!-- STAGE 9:16 -->
+    <!-- STAGE 9:16 (Compact on Mobile so Play/Tools/Tabs are immediately visible & scrollable) -->
     <section class="stage-col">
-      <div class="stage-frame" id="stageFrame">
-        <canvas id="stageCanvas" width="1080" height="1920"></canvas>
-        <div id="drawHint" class="draw-hint hidden">Chạm lên bản đồ để vẽ...</div>
-        <div id="exportOverlay" class="export-overlay hidden">
-          <div class="export-card">
-            <div class="spinner"></div>
-            <div id="exportProgressText">Đang chuẩn bị xuất MP4 1080p...</div>
-            <div class="progress-bar"><div id="exportProgressFill"></div></div>
+      <div class="stage-wrap">
+        <div class="stage-frame" id="stageFrame">
+          <canvas id="stageCanvas" width="1080" height="1920"></canvas>
+          <div id="drawHint" class="draw-hint hidden">Chạm lên bản đồ để vẽ...</div>
+          <div id="exportOverlay" class="export-overlay hidden">
+            <div class="export-card">
+              <div class="spinner"></div>
+              <div id="exportProgressText">Đang chuẩn bị xuất MP4 1080p...</div>
+              <div class="progress-bar"><div id="exportProgressFill"></div></div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- PLAYBACK & QUICK DRAW BAR -->
+      <!-- GUIDED JSON QUEUE BANNER -->
+      <div id="queueBanner" class="queue-banner hidden">
+        <div class="queue-info">
+          <span id="queueStepBadge" class="queue-badge">Bước 1/5</span>
+          <span id="queueStepText">Chạm lên bản đồ để vẽ...</span>
+        </div>
+        <div class="queue-btns">
+          <button id="btnSkipQueueStep" class="btn-ghost btn-xs">⏭ Bỏ qua</button>
+          <button id="btnExitQueue" class="btn-danger btn-xs">✕ Thoát</button>
+        </div>
+      </div>
+
+      <!-- PLAYBACK BAR -->
       <div class="transport-bar">
         <button id="btnPlayPause" class="btn-primary btn-sm">▶ Phát</button>
         <input id="seekBar" type="range" min="0" max="20" step="0.05" value="0" />
@@ -56,11 +70,12 @@
         <button class="tool-btn" data-tool="radar">📡 Radar</button>
         <button class="tool-btn" data-tool="arrow">➡️ Mũi tên</button>
       </div>
+
       <div id="activeDrawActions" class="draw-actions hidden">
         <span id="drawStatusText">Đang vẽ...</span>
         <div class="draw-action-btns">
           <button id="btnFinishDraw" class="btn-accent btn-xs">✔ Xong nét</button>
-          <button id="btnUndoPoint" class="btn-ghost btn-xs">↩ Lùi 1 điểm</button>
+          <button id="btnUndoPoint" class="btn-ghost btn-xs">↩ Lùi</button>
           <button id="btnCancelDraw" class="btn-danger btn-xs">✕ Hủy</button>
         </div>
       </div>
@@ -70,7 +85,7 @@
     <section class="panel-col">
       <nav class="tabs" id="mainTabs">
         <button class="tab-btn active" data-tab="tabMap">1. Nền & Earth</button>
-        <button class="tab-btn" data-tab="tabDraw">2. Vẽ & Lớp</button>
+        <button class="tab-btn" data-tab="tabDraw">2. JSON & Vẽ</button>
         <button class="tab-btn" data-tab="tabSync">3. Thoại & Nhịp</button>
         <button class="tab-btn" data-tab="tabExport">4. Chữ & Xuất</button>
       </nav>
@@ -91,7 +106,7 @@
             </div>
             <input type="range" id="earthIntroDur" min="0.5" max="10" step="0.1" value="3.0" />
             <div class="row-between mt-8">
-              <button id="btnCaptureFreeze" class="btn-accent btn-xs">📸 Khóa khung hình tại giây này làm nền vẽ</button>
+              <button id="btnCaptureFreeze" class="btn-accent btn-xs">📸 Khóa khung hình tại giây này</button>
               <button id="btnClearEarth" class="btn-danger btn-xs">✕ Bỏ video</button>
             </div>
           </div>
@@ -117,10 +132,24 @@
         </div>
       </div>
 
-      <!-- TAB 2: DRAWING SETTINGS & LAYERS -->
+      <!-- TAB 2: JSON SCRIPT LOADER + DRAWING SETTINGS & LAYERS -->
       <div class="tab-pane" id="tabDraw">
+        <div class="card json-card">
+          <div class="row-between">
+            <h3>⚡ Nạp JSON Kịch Bản (Tự tạo chữ & bước chấm)</h3>
+            <button id="btnLoadSampleJson" class="btn-ghost btn-xs">📋 Điền mẫu</button>
+          </div>
+          <p class="hint">Dán JSON kịch bản vào ô dưới → bấm <b>Nạp JSON</b>. Web sẽ tự tạo sẵn thẻ chữ và dẫn bạn chấm từng bước lên bản đồ mà không cần gõ tay.</p>
+          <textarea id="jsonScriptInput" rows="6" placeholder='{"badges":[...], "steps":[...]}'></textarea>
+          <div class="grid-2 mt-8">
+            <button id="btnApplyJson" class="btn-primary btn-sm">⚡ Nạp JSON & Bắt đầu chấm</button>
+            <button id="btnCopyVoiceText" class="btn-ghost btn-sm">🗣️ Copy lời thoại sạch</button>
+          </div>
+          <div id="jsonStatus" class="hint mt-8"></div>
+        </div>
+
         <div class="card">
-          <h3>🎨 Cài đặt nét vẽ sắp tạo</h3>
+          <h3>🎨 Cài đặt nét vẽ thủ công</h3>
           <div class="grid-2">
             <div>
               <label class="lbl">Tên / Nhãn hiển thị</label>
@@ -160,7 +189,6 @@
               </select>
             </div>
           </div>
-          <p class="hint mt-8">💡 Chọn công cụ ở thanh ngang dưới màn hình (<b>📐 Lô đất, 🛣️ Đường, 📍 Tiện ích, 📡 Radar, ➡️ Mũi tên</b>) rồi chạm trực tiếp lên bản đồ.</p>
         </div>
 
         <div class="card">
@@ -220,7 +248,7 @@
             <h3>🏷️ Thẻ chữ & Thông tin (Kéo thả tự do)</h3>
             <button id="btnAddBadge" class="btn-accent btn-xs">+ Thêm thẻ</button>
           </div>
-          <p class="hint">Bật công cụ <b>🖐 Kéo chữ</b> rồi dùng ngón tay kéo từng thẻ trên màn hình để <b>né lô đất & né nút TikTok/Reels</b>.</p>
+          <p class="hint">Bật công cụ <b>🖐 Kéo chữ</b> rồi dùng ngón tay kéo từng thẻ trên màn hình để <b>né lô đất & né nút TikTok/Reels</b>. Hệ thống tự chống lẹm mép.</p>
           <div id="badgeList" class="badge-list"></div>
         </div>
 

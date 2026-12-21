@@ -1,22 +1,39 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v2.0 — Real Estate Satellite & Google Earth Video Maker
-   - Movable drag-and-drop Text/Info Badges (never covers land plot)
-   - Interactive Map Drawing: Land Plot Polygon, Neon Roads, POI Pins, Radar Sweep, Arrows
-   - Google Earth Intro Video -> Auto Freeze-Frame Background (zero tracking drift!)
-   - Smooth 2D Virtual Camera Pan & Zoom to each drawn feature on cue
-   - Tap-to-Sync voiceover timing + Offline Audio Normalization + SFX
+   BĐS MAP STUDIO v2.1 — Real Estate Satellite & Google Earth Video Maker
+   - Mobile-first compact stage (smooth page scroll, zero touch lock)
+   - Strict Edge-Clamping on ALL Text Badges & Map Tags (never clips off-screen)
+   - JSON Script Loader -> Auto-creates Badges + Guided Step-by-Step Drawing Queue
+   - Extract Clean Voiceover Text directly from JSON for ElevenLabs
+   - Google Earth Intro Video -> Auto Freeze-Frame Background (zero drift)
+   - Smooth 2D Virtual Camera Pan & Zoom + Tap-to-Sync + Broadcast Audio Mix
    - 1080x1920 @ 30 FPS H.264 + AAC .MP4 Fast-Start via WebCodecs + mp4-muxer
    ========================================================================== */
 
 const W = 1080;
 const H = 1920;
+const EDGE_PAD = 32;
+
+const SAMPLE_JSON = {
+  badges: [
+    { text: 'ĐẤT NỀN AN HÒA HẢI • 150M²', sub: 'Full thổ cư • Sổ đỏ cầm tay', pos: 'top', accent: '#f59e0b' },
+    { text: '🏖️ Cách biển chỉ 1,2km', sub: '3 phút chạy xe thẳng ra bãi tắm', pos: 'mid', accent: '#00e5ff' },
+    { text: '💰 Giá 1,2 Tỷ • Bao sang tên', sub: 'Nhắn "VỊ TRÍ" nhận sổ & định vị', pos: 'bottom', accent: '#10b981' }
+  ],
+  steps: [
+    { type: 'plot', label: 'LÔ ĐẤT 150M²', color: '#f59e0b', zoom: 1.45, voice: 'Lô đất một trăm năm mươi mét vuông, full thổ cư nằm ngay khu dân cư hiện hữu.' },
+    { type: 'road', label: 'QUỐC LỘ 1A', color: '#00e5ff', zoom: 1.28, voice: 'Cách trục Quốc lộ một A chỉ vài trăm mét, xe bảy chỗ vô tận đất.' },
+    { type: 'radar', label: 'BÁN KÍNH 2KM', color: '#fbbf24', zoom: 1.05, voice: 'Trong bán kính hai cây số không thiếu thứ gì.' },
+    { type: 'poi', icon: '🏫', label: 'Trường & Chợ', color: '#34d399', zoom: 1.5, voice: 'Trường học các cấp, chợ và trạm y tế nằm sát bên.' },
+    { type: 'arrow', label: 'Biển Hòn Yến • 1,2km', color: '#38bdf8', zoom: 1.15, voice: 'Chạy thẳng một đường một phẩy hai cây là ra tới biển.' }
+  ]
+};
 
 const state = {
   // Background media
   earthVideoEl: null,
   earthVideoUrl: null,
-  earthIntroDur: 0, // 0 if no video
-  mapImage: null,   // HTMLImageElement or HTMLCanvasElement (freeze frame or uploaded satellite)
+  earthIntroDur: 0,
+  mapImage: null,
   mapDim: 0.14,
   mapContrast: 1.08,
 
@@ -37,7 +54,7 @@ const state = {
   sfxVolume: 0.55,
 
   // Tool & interaction
-  tool: 'select', // select | plot | road | poi | radar | arrow
+  tool: 'select',
   showSafeZone: false,
   draftPoints: [],
   draggingBadgeId: null,
@@ -47,14 +64,17 @@ const state = {
   selectedLayerId: null,
   selectedBadgeId: null,
 
+  // JSON Guided Drawing Queue
+  stepQueue: [],
+  queueIndex: -1,
+  lastLoadedVoices: [],
+
   // Tap-to-sync
   isTapSyncing: false,
   tapSyncIndex: 0,
 
-  // Drawn Map Layers (normalized 0..1 coordinates on the 1080x1920 map frame)
+  // Drawn Map Layers & Movable Badges
   layers: [],
-
-  // Movable Overlay Badges / Cards (normalized 0..1 screen coordinates)
   badges: [],
 
   isExporting: false
@@ -80,11 +100,11 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.add('hidden'), 2600);
+  el._t = setTimeout(() => el.classList.add('hidden'), 2800);
 }
 
 /* ==========================================================================
-   PROCEDURAL DEMO SATELLITE MAP (Instant Test Ready)
+   PROCEDURAL DEMO SATELLITE MAP
    ========================================================================== */
 function createDemoSatelliteCanvas() {
   const c = document.createElement('canvas');
@@ -92,7 +112,6 @@ function createDemoSatelliteCanvas() {
   c.height = H;
   const g = c.getContext('2d');
 
-  // Deep coastal green terrain
   const bg = g.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#1e3a2f');
   bg.addColorStop(0.55, '#254233');
@@ -100,7 +119,6 @@ function createDemoSatelliteCanvas() {
   g.fillStyle = bg;
   g.fillRect(0, 0, W, H);
 
-  // Coastal ocean on top-right
   g.save();
   g.beginPath();
   g.moveTo(W * 0.62, 0);
@@ -114,7 +132,6 @@ function createDemoSatelliteCanvas() {
   g.fillStyle = sea;
   g.fill();
 
-  // Sand beach strip
   g.strokeStyle = '#d4bc8b';
   g.lineWidth = 22;
   g.beginPath();
@@ -123,7 +140,6 @@ function createDemoSatelliteCanvas() {
   g.stroke();
   g.restore();
 
-  // Land parcels / agricultural blocks texture
   g.save();
   for (let i = 0; i < 95; i++) {
     const rx = (Math.sin(i * 12.9898) * 0.5 + 0.5) * W * 0.85;
@@ -139,7 +155,6 @@ function createDemoSatelliteCanvas() {
   }
   g.restore();
 
-  // Subtle base grey roads
   g.save();
   g.strokeStyle = 'rgba(210, 215, 220, 0.45)';
   g.lineCap = 'round';
@@ -157,7 +172,6 @@ function createDemoSatelliteCanvas() {
   g.lineTo(W * 0.78, H * 0.24);
   g.stroke();
 
-  // Cluster of tiny village rooftops
   const roofs = ['#a84632', '#b85a3a', '#8c9aa6', '#c26b4a', '#7c8a96'];
   for (let i = 0; i < 140; i++) {
     const t = (i * 0.618033) % 1;
@@ -172,6 +186,7 @@ function createDemoSatelliteCanvas() {
 }
 
 function loadDemoProject() {
+  exitStepQueue();
   state.earthVideoEl = null;
   state.earthIntroDur = 0;
   state.mapImage = createDemoSatelliteCanvas();
@@ -212,25 +227,181 @@ function loadDemoProject() {
     }
   ];
 
+  // Safely centered & inside Safe Zone so nothing clips
   state.badges = [
     {
       id: uid(), text: 'ĐẤT NỀN VEN BIỂN PHÚ YÊN', sub: '150m² Full Thổ Cư • Sổ Đỏ Sẵn',
-      x: 0.5, y: 0.13, fontSize: 40, bgAlpha: 0.84, accent: '#f59e0b', style: 'header'
+      x: 0.5, y: 0.14, fontSize: 38, bgAlpha: 0.85, accent: '#f59e0b'
     },
     {
       id: uid(), text: '🏖️ Cách biển chỉ 1,2km', sub: '3 phút chạy xe thẳng ra bãi tắm',
-      x: 0.70, y: 0.36, fontSize: 30, bgAlpha: 0.82, accent: '#00e5ff', style: 'pill'
+      x: 0.62, y: 0.36, fontSize: 28, bgAlpha: 0.84, accent: '#00e5ff'
     },
     {
       id: uid(), text: '💰 Giá chỉ từ 1,2 Tỷ • Bao sang tên', sub: 'Bình luận "VỊ TRÍ" nhận sổ & định vị',
-      x: 0.5, y: 0.82, fontSize: 32, bgAlpha: 0.88, accent: '#10b981', style: 'footer'
+      x: 0.5, y: 0.75, fontSize: 30, bgAlpha: 0.88, accent: '#10b981'
     }
   ];
+
+  document.getElementById('jsonScriptInput').value = JSON.stringify(SAMPLE_JSON, null, 2);
+  state.lastLoadedVoices = SAMPLE_JSON.steps.map(s => s.voice).filter(Boolean);
 
   refreshLayerList();
   refreshBadgeList();
   renderFrameAtTime(0);
-  showToast('Đã nạp mẫu Demo BĐS — kéo thả chữ & bấm ▶ Phát thử!');
+  showToast('Đã nạp mẫu Demo v2.1 — bấm ▶ Phát thử ngay!');
+}
+
+/* ==========================================================================
+   JSON SCRIPT LOADER & GUIDED STEP-BY-STEP DRAWING QUEUE
+   ========================================================================== */
+function setToolActive(toolName) {
+  state.tool = toolName;
+  state.draftPoints = [];
+  document.querySelectorAll('.tool-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tool === toolName);
+  });
+  updateDrawBar();
+  renderFrameAtTime(state.currentTime);
+}
+
+function applyJsonScript() {
+  const raw = document.getElementById('jsonScriptInput').value.trim();
+  const statusEl = document.getElementById('jsonStatus');
+  if (!raw) {
+    showToast('Vui lòng dán JSON kịch bản trước!');
+    return;
+  }
+
+  let parsed;
+  try {
+    // Allow pasting inside ```json ... ``` blocks cleanly
+    const cleaned = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+    parsed = JSON.parse(cleaned);
+  } catch (err) {
+    statusEl.textContent = '⚠️ JSON lỗi cú pháp: ' + err.message;
+    showToast('JSON bị sai cú pháp, hãy kiểm tra lại!');
+    return;
+  }
+
+  // Support either { badges, steps } OR an array of steps directly
+  const badgesArr = Array.isArray(parsed.badges) ? parsed.badges : [];
+  const stepsArr = Array.isArray(parsed.steps) ? parsed.steps : (Array.isArray(parsed) ? parsed : []);
+
+  if (!badgesArr.length && !stepsArr.length) {
+    statusEl.textContent = '⚠️ JSON không có mảng "badges" hoặc "steps".';
+    return;
+  }
+
+  // 1. Auto-create Movable Badges (inside Safe Zone, auto edge-clamped)
+  if (badgesArr.length) {
+    const posMap = {
+      top: { x: 0.5, y: 0.14, fs: 38 },
+      mid: { x: 0.5, y: 0.40, fs: 30 },
+      bottom: { x: 0.5, y: 0.75, fs: 30 }
+    };
+    state.badges = badgesArr.map((b, i) => {
+      const preset = posMap[b.pos] || { x: 0.5, y: clamp(0.15 + i * 0.25, 0.14, 0.76), fs: i === 0 ? 38 : 30 };
+      return {
+        id: uid(),
+        text: b.text || '',
+        sub: b.sub || '',
+        x: typeof b.x === 'number' ? clamp(b.x, 0.1, 0.9) : preset.x,
+        y: typeof b.y === 'number' ? clamp(b.y, 0.08, 0.88) : preset.y,
+        fontSize: b.fontSize || preset.fs,
+        bgAlpha: b.bgAlpha ?? 0.86,
+        accent: b.accent || (i === 0 ? '#f59e0b' : (i === 1 ? '#00e5ff' : '#10b981'))
+      };
+    });
+    refreshBadgeList();
+  }
+
+  // 2. Save clean voiceover lines for ElevenLabs copy
+  state.lastLoadedVoices = stepsArr.map(s => s.voice).filter(Boolean);
+
+  // 3. Start Guided Drawing Queue
+  if (stepsArr.length) {
+    state.layers = [];
+    refreshLayerList();
+    state.stepQueue = stepsArr.map(s => ({
+      type: ['plot', 'road', 'poi', 'radar', 'arrow'].includes(s.type) ? s.type : 'poi',
+      label: s.label || 'Điểm mới',
+      icon: s.icon || '📍',
+      color: s.color || '#00e5ff',
+      size: s.size || (s.type === 'radar' ? 18 : 14),
+      zoom: parseFloat(s.zoom) || 1.35,
+      voice: s.voice || ''
+    }));
+    state.queueIndex = 0;
+    activateCurrentQueueStep();
+    statusEl.innerHTML = `✅ Đã nạp <b>${badgesArr.length} thẻ chữ</b> và <b>${stepsArr.length} bước vẽ</b>. Hãy chấm trực tiếp lên bản đồ theo thanh hướng dẫn phía trên!`;
+    // Smooth scroll back up to canvas on mobile so user sees the guided banner immediately
+    document.querySelector('.stage-col').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else {
+    statusEl.innerHTML = `✅ Đã cập nhật <b>${badgesArr.length} thẻ chữ</b>.`;
+    renderFrameAtTime(state.currentTime);
+  }
+}
+
+function activateCurrentQueueStep() {
+  const banner = document.getElementById('queueBanner');
+  if (state.queueIndex < 0 || state.queueIndex >= state.stepQueue.length) {
+    exitStepQueue(true);
+    return;
+  }
+  const step = state.stepQueue[state.queueIndex];
+  document.getElementById('drawLabelInput').value = step.label;
+  document.getElementById('drawColorInput').value = step.color;
+  document.getElementById('drawSizeInput').value = step.size;
+  document.getElementById('drawZoomSelect').value = String(step.zoom);
+  if (step.icon) document.getElementById('drawIconSelect').value = step.icon;
+
+  setToolActive(step.type);
+
+  const actionVerb = {
+    plot: 'Chấm ≥3 góc khoanh',
+    road: 'Chấm dọc tuyến đường',
+    poi: 'Chạm 1 điểm ghim',
+    radar: 'Chạm tâm tạo vòng',
+    arrow: 'Chạm điểm đầu → điểm cuối'
+  }[step.type] || 'Chạm vẽ';
+
+  document.getElementById('queueStepBadge').textContent = `Bước ${state.queueIndex + 1}/${state.stepQueue.length}`;
+  document.getElementById('queueStepText').textContent = `${actionVerb}: "${step.label}"`;
+  banner.classList.remove('hidden');
+}
+
+function advanceQueueStep() {
+  if (state.queueIndex < 0) return;
+  state.queueIndex++;
+  if (state.queueIndex >= state.stepQueue.length) {
+    exitStepQueue(true);
+  } else {
+    activateCurrentQueueStep();
+  }
+}
+
+function exitStepQueue(completed = false) {
+  state.stepQueue = [];
+  state.queueIndex = -1;
+  document.getElementById('queueBanner').classList.add('hidden');
+  if (completed) {
+    setToolActive('select');
+    autoDistributeLayers();
+    showToast('✅ Đã chấm xong toàn bộ kịch bản! Sang Tab 3 bấm nhịp theo thoại nhé.');
+  }
+}
+
+function autoDistributeLayers() {
+  if (!state.layers.length) return;
+  const start = state.earthIntroDur || 0.4;
+  const avail = Math.max(3, state.totalDuration - start - 1.5);
+  const step = avail / state.layers.length;
+  state.layers.forEach((l, i) => {
+    l.startTime = parseFloat((start + i * step).toFixed(1));
+  });
+  refreshLayerList();
+  renderFrameAtTime(state.currentTime);
 }
 
 /* ==========================================================================
@@ -250,11 +421,9 @@ function getLayerCenter(layer) {
 }
 
 function computeCameraAtTime(t) {
-  // During Google Earth intro video, keep camera at 1.0x centered
   if (state.earthVideoEl && t < state.earthIntroDur) {
     return { cx: 0.5, cy: 0.5, zoom: 1.0 };
   }
-  // When user is actively drawing or dragging, lock camera at 1.0x for accurate touch placement
   if (!state.isPlaying && !state.isExporting && (state.tool !== 'select' || state.draggingBadgeId || state.draggingPoiId)) {
     return { cx: 0.5, cy: 0.5, zoom: 1.0 };
   }
@@ -274,9 +443,7 @@ function computeCameraAtTime(t) {
     };
 
     const transDur = 0.85;
-    if (t < l.startTime) {
-      return prev;
-    }
+    if (t < l.startTime) return prev;
     if (t >= l.startTime && t < l.startTime + transDur) {
       const k = easeInOutCubic((t - l.startTime) / transDur);
       return {
@@ -285,7 +452,6 @@ function computeCameraAtTime(t) {
         zoom: lerp(prev.zoom, target.zoom, k)
       };
     }
-    // Check if returning to wide view at very end of video
     const isLast = i === sorted.length - 1;
     const endStart = Math.max(l.startTime + transDur, state.totalDuration - 2.0);
     if (isLast && t > endStart) {
@@ -302,7 +468,7 @@ function computeCameraAtTime(t) {
 }
 
 /* ==========================================================================
-   CANVAS RENDERER (1080x1920)
+   CANVAS RENDERER (1080x1920) WITH STRICT EDGE CLAMPING
    ========================================================================== */
 function drawCoverImage(source) {
   const sw = source.videoWidth || source.naturalWidth || source.width;
@@ -331,6 +497,43 @@ function drawRoundedRect(c, x, y, w, h, r) {
   c.closePath();
 }
 
+function drawGlassTag(cx, cy, text, accentColor, fontSize = 24, clampToCanvas = true) {
+  ctx.save();
+  ctx.font = `800 ${fontSize}px "Be Vietnam Pro", sans-serif`;
+  const padX = 20, padY = 12;
+  const tw = ctx.measureText(text).width;
+  const bw = Math.min(W - EDGE_PAD * 2, tw + padX * 2);
+  const bh = fontSize + padY * 2;
+  let bx = cx - bw / 2;
+  let by = cy - bh / 2;
+
+  if (clampToCanvas) {
+    bx = clamp(bx, EDGE_PAD, W - bw - EDGE_PAD);
+    by = clamp(by, EDGE_PAD, H - bh - EDGE_PAD);
+  }
+  const drawCx = bx + bw / 2;
+  const drawCy = by + bh / 2;
+
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 6;
+  drawRoundedRect(ctx, bx, by, bw, bh, bh / 2);
+  ctx.fillStyle = 'rgba(11, 15, 25, 0.88)';
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = accentColor || '#00e5ff';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, drawCx, drawCy + 1, bw - 24);
+  ctx.restore();
+}
+
 function renderLayer(l, t) {
   if (t < l.startTime && (state.isPlaying || state.isExporting)) return;
   const elapsed = (state.isPlaying || state.isExporting) ? (t - l.startTime) : 99;
@@ -344,12 +547,10 @@ function renderLayer(l, t) {
     pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
     ctx.closePath();
 
-    // Glowing fill
     ctx.globalAlpha = prog * (0.28 + pulse * 0.14);
     ctx.fillStyle = l.color;
     ctx.fill();
 
-    // Neon border
     ctx.globalAlpha = prog;
     ctx.shadowColor = l.color;
     ctx.shadowBlur = 24;
@@ -358,13 +559,11 @@ function renderLayer(l, t) {
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // White inner crisp stroke
     ctx.shadowBlur = 0;
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Center beacon + label
     const c = getLayerCenter(l);
     const cx = c.x * W, cy = c.y * H;
     const rippleR = 18 + ((t * 55) % 65);
@@ -377,7 +576,7 @@ function renderLayer(l, t) {
 
     if (l.label) {
       ctx.globalAlpha = prog;
-      drawGlassTag(cx, cy - 36, '📌 ' + l.label, l.color, 26);
+      drawGlassTag(cx, cy - 36, '📌 ' + l.label, l.color, 26, true);
     }
   }
 
@@ -414,7 +613,6 @@ function renderLayer(l, t) {
       return head;
     };
 
-    // Outer Neon Glow
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.shadowColor = l.color;
@@ -424,14 +622,12 @@ function renderLayer(l, t) {
     const head = buildPath();
     ctx.stroke();
 
-    // Crisp bright core
     ctx.shadowBlur = 0;
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = Math.max(4, (l.size || 14) * 0.42);
     buildPath();
     ctx.stroke();
 
-    // Leading bright orb while drawing
     if (prog < 0.99 && prog > 0.02) {
       ctx.beginPath();
       ctx.arc(head.x, head.y, (l.size || 14) * 0.9, 0, Math.PI * 2);
@@ -444,7 +640,7 @@ function renderLayer(l, t) {
     if (l.label && prog > 0.35) {
       const mid = pts[Math.floor(pts.length / 2)];
       ctx.globalAlpha = clamp((prog - 0.35) / 0.35, 0, 1);
-      drawGlassTag(mid.x, mid.y - 34, l.label, l.color, 24);
+      drawGlassTag(mid.x, mid.y - 34, l.label, l.color, 24, true);
     }
   }
 
@@ -453,7 +649,6 @@ function renderLayer(l, t) {
     const cy = l.points[0].y * H;
     const maxR = (l.radius || 0.26) * W * easeInOutCubic(prog);
 
-    // Translucent fill
     const rg = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(12, maxR));
     rg.addColorStop(0, hexToRgba(l.color, 0.04));
     rg.addColorStop(0.85, hexToRgba(l.color, 0.14));
@@ -463,7 +658,6 @@ function renderLayer(l, t) {
     ctx.fillStyle = rg;
     ctx.fill();
 
-    // Dashed outer ring
     ctx.save();
     ctx.setLineDash([18, 12]);
     ctx.lineDashOffset = -t * 40;
@@ -474,7 +668,6 @@ function renderLayer(l, t) {
     ctx.stroke();
     ctx.restore();
 
-    // Rotating radar sweep wedge
     const ang = (t * 2.1) % (Math.PI * 2);
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -483,7 +676,6 @@ function renderLayer(l, t) {
     ctx.fillStyle = hexToRgba(l.color, 0.24);
     ctx.fill();
 
-    // Sweep beam line
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
@@ -492,7 +684,7 @@ function renderLayer(l, t) {
     ctx.stroke();
 
     if (l.label && prog > 0.4) {
-      drawGlassTag(cx, cy - maxR - 26, '📡 ' + l.label, l.color, 24);
+      drawGlassTag(cx, cy - maxR - 26, '📡 ' + l.label, l.color, 24, true);
     }
   }
 
@@ -501,17 +693,16 @@ function renderLayer(l, t) {
     const py = l.points[0].y * H;
     const sc = easeOutBack(clamp(elapsed / 0.45, 0, 1));
 
+    ctx.save();
     ctx.translate(px, py);
     ctx.scale(sc, sc);
 
-    // Pulse ring
     ctx.beginPath();
     ctx.arc(0, 0, 26 + pulse * 14, 0, Math.PI * 2);
     ctx.strokeStyle = hexToRgba(l.color, 0.55);
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Pin circle
     ctx.beginPath();
     ctx.arc(0, 0, 26, 0, Math.PI * 2);
     ctx.fillStyle = '#0f172a';
@@ -522,15 +713,16 @@ function renderLayer(l, t) {
     ctx.strokeStyle = l.color;
     ctx.stroke();
 
-    // Icon
     ctx.shadowBlur = 0;
     ctx.font = '28px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(l.icon || '📍', 0, 2);
+    ctx.restore();
 
     if (l.label) {
-      drawGlassTag(0, -52, l.label, l.color, 24);
+      ctx.globalAlpha = clamp(elapsed / 0.35, 0, 1);
+      drawGlassTag(px, py - 56, l.label, l.color, 24, true);
     }
   }
 
@@ -554,7 +746,6 @@ function renderLayer(l, t) {
     ctx.stroke();
     ctx.restore();
 
-    // Arrowhead
     const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
     const headLen = 30;
     ctx.fillStyle = '#ffffff';
@@ -571,42 +762,13 @@ function renderLayer(l, t) {
     if (l.label && prog > 0.45) {
       const mx = (p0.x + p1.x) * 0.5;
       const my = (p0.y + p1.y) * 0.5;
-      drawGlassTag(mx, my - 34, l.label, l.color, 26);
+      drawGlassTag(mx, my - 34, l.label, l.color, 26, true);
     }
   }
   ctx.restore();
 }
 
-function drawGlassTag(cx, cy, text, accentColor, fontSize = 24) {
-  ctx.save();
-  ctx.font = `800 ${fontSize}px "Be Vietnam Pro", sans-serif`;
-  const padX = 20, padY = 12;
-  const tw = ctx.measureText(text).width;
-  const bw = tw + padX * 2;
-  const bh = fontSize + padY * 2;
-  const bx = cx - bw / 2;
-  const by = cy - bh / 2;
-
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 6;
-  drawRoundedRect(ctx, bx, by, bw, bh, bh / 2);
-  ctx.fillStyle = 'rgba(11, 15, 25, 0.86)';
-  ctx.fill();
-
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.strokeStyle = accentColor || '#00e5ff';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, cy + 1);
-  ctx.restore();
-}
-
+/* STRICT EDGE-CLAMPED BADGE BOX (NEVER CLIPS LEFT/RIGHT/TOP/BOTTOM) */
 function getBadgeBox(b) {
   const fs = b.fontSize || 32;
   ctx.save();
@@ -614,16 +776,22 @@ function getBadgeBox(b) {
   const w1 = ctx.measureText(b.text || '').width;
   let w2 = 0;
   if (b.sub) {
-    ctx.font = `600 ${Math.round(fs * 0.62)}px "Be Vietnam Pro", sans-serif`;
+    ctx.font = `700 ${Math.round(fs * 0.62)}px "Be Vietnam Pro", sans-serif`;
     w2 = ctx.measureText(b.sub).width;
   }
   ctx.restore();
+
   const padX = 28, padY = 18;
-  const bw = Math.min(W - 60, Math.max(w1, w2) + padX * 2);
-  const bh = b.sub ? (fs * 1.95 + padY * 2) : (fs * 1.2 + padY * 2);
-  const cx = b.x * W;
-  const cy = b.y * H;
-  return { x: cx - bw / 2, y: cy - bh / 2, w: bw, h: bh, cx, cy };
+  const maxAllowedW = W - EDGE_PAD * 2;
+  const bw = Math.min(maxAllowedW, Math.max(w1, w2) + padX * 2);
+  const bh = b.sub ? (fs * 1.95 + padY * 2) : (fs * 1.25 + padY * 2);
+
+  let x = b.x * W - bw / 2;
+  let y = b.y * H - bh / 2;
+  x = clamp(x, EDGE_PAD, W - bw - EDGE_PAD);
+  y = clamp(y, EDGE_PAD, H - bh - EDGE_PAD);
+
+  return { x, y, w: bw, h: bh, cx: x + bw / 2, cy: y + bh / 2 };
 }
 
 function renderBadges() {
@@ -631,22 +799,20 @@ function renderBadges() {
     const box = getBadgeBox(b);
     const fs = b.fontSize || 32;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowColor = 'rgba(0,0,0,0.58)';
     ctx.shadowBlur = 22;
     ctx.shadowOffsetY = 8;
 
     drawRoundedRect(ctx, box.x, box.y, box.w, box.h, 22);
-    ctx.fillStyle = `rgba(11, 15, 25, ${b.bgAlpha ?? 0.84})`;
+    ctx.fillStyle = `rgba(11, 15, 25, ${b.bgAlpha ?? 0.85})`;
     ctx.fill();
 
-    // Accent left/border highlight
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
     ctx.strokeStyle = b.accent || '#f59e0b';
     ctx.lineWidth = (state.selectedBadgeId === b.id && !state.isExporting) ? 5 : 3;
     ctx.stroke();
 
-    // Main text
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `900 ${fs}px "Be Vietnam Pro", sans-serif`;
@@ -660,7 +826,6 @@ function renderBadges() {
       ctx.fillText(b.sub, box.cx, box.y + box.h * 0.72, box.w - 36);
     }
 
-    // Drag handle hint when in select mode (not during export)
     if (!state.isExporting && state.tool === 'select' && state.selectedBadgeId === b.id) {
       ctx.setLineDash([8, 6]);
       ctx.strokeStyle = '#ffffff';
@@ -703,14 +868,11 @@ function renderSafeZone() {
   if (!state.showSafeZone || state.isExporting) return;
   ctx.save();
   ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
-  // Top bar
   ctx.fillRect(0, 0, W, H * 0.10);
-  // Bottom caption zone
   ctx.fillRect(0, H * 0.78, W, H * 0.22);
-  // Right action icons zone
   ctx.fillRect(W * 0.84, H * 0.45, W * 0.16, H * 0.33);
 
-  ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
   ctx.lineWidth = 3;
   ctx.setLineDash([12, 10]);
   ctx.strokeRect(24, H * 0.10, W - 48, H * 0.68);
@@ -731,12 +893,10 @@ function renderFrameAtTime(t) {
   const inEarthIntro = !!(state.earthVideoEl && t < state.earthIntroDur);
 
   ctx.save();
-  // Apply Virtual 2D Camera Transform
   ctx.translate(W / 2, H / 2);
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-cam.cx * W, -cam.cy * H);
 
-  // 1. Background (Google Earth Video OR Frozen Map Image)
   if (inEarthIntro) {
     drawCoverImage(state.earthVideoEl);
   } else if (state.mapImage) {
@@ -746,30 +906,24 @@ function renderFrameAtTime(t) {
     ctx.restore();
   }
 
-  // Slight dark scrim so neon overlays pop cleanly
   if (state.mapDim > 0 && !inEarthIntro) {
     ctx.fillStyle = `rgba(6, 10, 18, ${state.mapDim})`;
     ctx.fillRect(0, 0, W, H);
   }
 
-  // 2. Drawn Layers (locked to map coordinates -> zero drift!)
   if (!inEarthIntro) {
     state.layers.forEach(l => renderLayer(l, t));
     renderDraftOverlay();
   }
   ctx.restore();
 
-  // 3. Screen-Space Vignette for cinematic feel
   const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, H * 0.65);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
   vig.addColorStop(1, 'rgba(0,0,0,0.38)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
-  // 4. Movable Info Badges (screen space — user drags anywhere)
   renderBadges();
-
-  // 5. Safe Zone guide (preview only)
   renderSafeZone();
 }
 
@@ -797,7 +951,6 @@ canvas.addEventListener('pointerdown', evt => {
   const pt = getNormCoords(evt);
 
   if (state.tool === 'select') {
-    // Check badges top-down first
     for (let i = state.badges.length - 1; i >= 0; i--) {
       const b = state.badges[i];
       const box = getBadgeBox(b);
@@ -805,19 +958,18 @@ canvas.addEventListener('pointerdown', evt => {
       if (px >= box.x - 16 && px <= box.x + box.w + 16 && py >= box.y - 16 && py <= box.y + box.h + 16) {
         state.draggingBadgeId = b.id;
         state.selectedBadgeId = b.id;
-        state.dragOffsetX = pt.x - b.x;
-        state.dragOffsetY = pt.y - b.y;
+        state.dragOffsetX = pt.x - (box.cx / W);
+        state.dragOffsetY = pt.y - (box.cy / H);
         refreshBadgeList();
         renderFrameAtTime(state.currentTime);
         return;
       }
     }
-    // Check POIs so user can also drag POI pins easily
     for (let i = state.layers.length - 1; i >= 0; i--) {
       const l = state.layers[i];
       if ((l.type === 'poi' || l.type === 'radar') && l.points.length) {
         const d = Math.hypot((pt.x - l.points[0].x) * W, (pt.y - l.points[0].y) * H);
-        if (d < 65) {
+        if (d < 70) {
           state.draggingPoiId = l.id;
           state.selectedLayerId = l.id;
           refreshLayerList();
@@ -831,7 +983,6 @@ canvas.addEventListener('pointerdown', evt => {
     return;
   }
 
-  // Drawing tools
   const label = document.getElementById('drawLabelInput').value.trim();
   const color = document.getElementById('drawColorInput').value;
   const size = parseInt(document.getElementById('drawSizeInput').value, 10) || 14;
@@ -839,10 +990,8 @@ canvas.addEventListener('pointerdown', evt => {
   const icon = document.getElementById('drawIconSelect').value;
 
   if (state.tool === 'poi') {
-    addNewLayer({
-      type: 'poi', label: label || 'Tiện ích', icon, color, size, cameraZoom: zoom,
-      points: [pt]
-    });
+    addNewLayer({ type: 'poi', label: label || 'Tiện ích', icon, color, size, cameraZoom: zoom, points: [pt] });
+    advanceQueueStep();
     return;
   }
   if (state.tool === 'radar') {
@@ -850,6 +999,7 @@ canvas.addEventListener('pointerdown', evt => {
       type: 'radar', label: label || 'Bán kính 2km', color, size, cameraZoom: 1.05,
       points: [pt], radius: clamp(size / 65, 0.14, 0.42)
     });
+    advanceQueueStep();
     return;
   }
   if (state.tool === 'arrow') {
@@ -862,7 +1012,6 @@ canvas.addEventListener('pointerdown', evt => {
     }
     return;
   }
-  // plot or road (multi-point)
   state.draftPoints.push(pt);
   updateDrawBar();
   renderFrameAtTime(state.currentTime);
@@ -874,8 +1023,12 @@ canvas.addEventListener('pointermove', evt => {
   if (state.draggingBadgeId) {
     const b = state.badges.find(x => x.id === state.draggingBadgeId);
     if (b) {
-      b.x = clamp(pt.x - state.dragOffsetX, 0.06, 0.94);
-      b.y = clamp(pt.y - state.dragOffsetY, 0.05, 0.95);
+      b.x = clamp(pt.x - state.dragOffsetX, 0.04, 0.96);
+      b.y = clamp(pt.y - state.dragOffsetY, 0.04, 0.96);
+      // Sync clamped center back so badge never sticks outside edge
+      const box = getBadgeBox(b);
+      b.x = box.cx / W;
+      b.y = box.cy / H;
       renderFrameAtTime(state.currentTime);
     }
   } else if (state.draggingPoiId) {
@@ -932,6 +1085,7 @@ function finishDraftLayer() {
   });
   state.draftPoints = [];
   updateDrawBar();
+  advanceQueueStep();
 }
 
 function updateDrawBar() {
@@ -940,11 +1094,11 @@ function updateDrawBar() {
   const hint = document.getElementById('drawHint');
   const hints = {
     select: '',
-    plot: 'Chạm từng góc lô đất (≥3 điểm) rồi bấm "Xong nét"',
-    road: 'Chạm dọc theo tuyến đường rồi bấm "Xong nét"',
-    poi: 'Chạm 1 điểm trên bản đồ để ghim tiện ích',
-    radar: 'Chạm vào tâm lô đất để tạo vòng Radar',
-    arrow: 'Chạm điểm bắt đầu → chạm điểm đích (2 điểm)'
+    plot: 'Chạm ≥3 góc lô đất rồi bấm "Xong nét"',
+    road: 'Chạm dọc tuyến đường rồi bấm "Xong nét"',
+    poi: 'Chạm 1 điểm trên bản đồ để ghim',
+    radar: 'Chạm tâm lô đất để tạo vòng Radar',
+    arrow: 'Chạm điểm đầu → điểm đích (2 điểm)'
   };
   if (state.tool === 'select') {
     hint.classList.add('hidden');
@@ -1014,7 +1168,7 @@ function refreshBadgeList() {
       <input type="text" value="${escapeHtml(b.sub || '')}" placeholder="Dòng phụ (bỏ trống nếu không cần)" data-f="sub" />
       <div class="item-meta">
         <div><label class="lbl">Cỡ chữ</label><input type="number" min="18" max="64" value="${b.fontSize || 32}" data-f="fontSize" /></div>
-        <div><label class="lbl">Mờ nền</label><input type="range" min="0.2" max="1" step="0.05" value="${b.bgAlpha ?? 0.84}" data-f="bgAlpha" /></div>
+        <div><label class="lbl">Mờ nền</label><input type="range" min="0.2" max="1" step="0.05" value="${b.bgAlpha ?? 0.85}" data-f="bgAlpha" /></div>
         <div><label class="lbl">Màu viền</label><input type="color" value="${b.accent || '#f59e0b'}" data-f="accent" style="height:28px" /></div>
       </div>
     `;
@@ -1145,7 +1299,6 @@ function scheduleSfx(oac, dest, time, type, vol) {
     osc.start(time);
     osc.stop(time + 0.2);
   } else {
-    // road / plot / arrow soft swoosh
     osc.type = 'sine';
     osc.frequency.setValueAtTime(180, time);
     osc.frequency.exponentialRampToValueAtTime(420, time + 0.22);
@@ -1352,7 +1505,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v2.1_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -1405,14 +1558,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Tool strip
   document.querySelectorAll('.tool-btn').forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.tool = btn.dataset.tool;
-      state.draftPoints = [];
-      updateDrawBar();
-      renderFrameAtTime(state.currentTime);
-    };
+    btn.onclick = () => setToolActive(btn.dataset.tool);
   });
 
   document.getElementById('btnFinishDraw').onclick = finishDraftLayer;
@@ -1425,6 +1571,41 @@ document.addEventListener('DOMContentLoaded', () => {
     state.draftPoints = [];
     updateDrawBar();
     renderFrameAtTime(state.currentTime);
+  };
+
+  // Queue controls
+  document.getElementById('btnSkipQueueStep').onclick = advanceQueueStep;
+  document.getElementById('btnExitQueue').onclick = () => exitStepQueue(false);
+
+  // JSON Script Controls
+  document.getElementById('btnLoadSampleJson').onclick = () => {
+    document.getElementById('jsonScriptInput').value = JSON.stringify(SAMPLE_JSON, null, 2);
+    showToast('Đã điền sẵn JSON kịch bản mẫu!');
+  };
+  document.getElementById('btnApplyJson').onclick = applyJsonScript;
+  document.getElementById('btnCopyVoiceText').onclick = async () => {
+    let voices = state.lastLoadedVoices;
+    try {
+      const raw = document.getElementById('jsonScriptInput').value.trim();
+      if (raw) {
+        const cleaned = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+        const p = JSON.parse(cleaned);
+        const arr = Array.isArray(p.steps) ? p.steps : (Array.isArray(p) ? p : []);
+        if (arr.length) voices = arr.map(s => s.voice).filter(Boolean);
+      }
+    } catch (e) {}
+    if (!voices.length) {
+      showToast('Không tìm thấy trường "voice" trong JSON!');
+      return;
+    }
+    const text = voices.join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Đã copy lời thoại sạch để dán vào ElevenLabs!');
+    } catch (e) {
+      document.getElementById('jsonStatus').textContent = text;
+      showToast('Đã hiện lời thoại bên dưới để bạn sao chép!');
+    }
   };
 
   document.getElementById('btnSafeZone').onclick = e => {
@@ -1580,15 +1761,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   document.getElementById('btnAutoDistribute').onclick = () => {
-    if (!state.layers.length) return;
-    const start = state.earthIntroDur || 0.4;
-    const avail = Math.max(3, state.totalDuration - start - 1.5);
-    const step = avail / state.layers.length;
-    state.layers.forEach((l, i) => {
-      l.startTime = parseFloat((start + i * step).toFixed(1));
-    });
-    refreshLayerList();
-    renderFrameAtTime(state.currentTime);
+    autoDistributeLayers();
     showToast('Đã chia đều thời điểm xuất hiện các lớp!');
   };
 
@@ -1601,7 +1774,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnAddBadge').onclick = () => {
     const nb = {
       id: uid(), text: '📍 Thông tin mới', sub: 'Kéo thả để né lô đất',
-      x: 0.5, y: 0.5, fontSize: 30, bgAlpha: 0.84, accent: '#00e5ff'
+      x: 0.5, y: 0.5, fontSize: 30, bgAlpha: 0.85, accent: '#00e5ff'
     };
     state.badges.push(nb);
     state.selectedBadgeId = nb.id;
@@ -1611,6 +1784,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnExportMp4').onclick = exportMp41080p;
 
-  // Boot with Demo ready to test
+  // Boot with Demo ready
   loadDemoProject();
 });
