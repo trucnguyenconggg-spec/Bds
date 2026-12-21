@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v3.4 — Multi-Scenario Real Estate Video Studio
+   BĐS MAP STUDIO v3.6 — Multi-Scenario Real Estate Video Studio
    - Per-Layer Real Photo PiP Pop-up (e.g. Chợ, Trường, Bãi biển -> shows card if uploaded, skips cleanly if none!)
    - Multi-Layer Spotlight Groups (group A/B/C -> 2-3 major roads/POIs light up simultaneously & camera auto-frames bbox!)
    - Adjustable Radar Radius Slider (8% - 48% realtime preview + JSON "radius" support)
@@ -129,7 +129,7 @@ const state = {
   mapTiltDeg: 22,
   mapContrast: 1.10,
   spotlightEnabled: true,
-  hudEnabled: true,
+  hudEnabled: false,
   focusCalloutOnly: false,
 
   // Brand Watermark
@@ -232,10 +232,10 @@ function getPerspectiveParams(tiltDeg) {
   const t = clamp(Number(tiltDeg) || 0, 0, 42);
   if (t < 0.5) return { enabled: false, tiltDeg: 0, topScale: 1, bottomScale: 1, topY: 0, bottomY: H };
   const k = t / 40;
-  // Smooth trapezoid: narrower & slightly compressed at top horizon, wider at bottom foreground
-  const topScale = lerp(1.0, 0.58, k);
-  const bottomScale = lerp(1.0, 1.18, k);
-  const topY = lerp(0, H * 0.04, k);
+  // Full-bleed trapezoid: top edge stays 100% width (zero black wedges!), foreground expands wider/closer
+  const topScale = 1.0;
+  const bottomScale = lerp(1.0, 1.62, k);
+  const topY = 0;
   const bottomY = H;
   return { enabled: true, tiltDeg: t, topScale, bottomScale, topY, bottomY };
 }
@@ -258,6 +258,8 @@ function blitTiltedGround(tiltDeg) {
     ctx.drawImage(groundCanvas, 0, 0);
     return;
   }
+  // Overscan scale guarantees zero black edges even during max 3D tilt or orbit rotation
+  const overscan = 1.0 + (p.tiltDeg / 40) * 0.22;
   const strips = 180;
   const srcStep = H / strips;
   for (let i = 0; i < strips; i++) {
@@ -267,19 +269,19 @@ function blitTiltedGround(tiltDeg) {
     const v1 = sy1 / H;
     const dy0 = lerp(p.topY, p.bottomY, Math.pow(v0, 1.12));
     const dy1 = lerp(p.topY, p.bottomY, Math.pow(v1, 1.12));
-    const rowScale = lerp(p.topScale, p.bottomScale, (v0 + v1) * 0.5);
+    const rowScale = lerp(p.topScale, p.bottomScale, (v0 + v1) * 0.5) * overscan;
     const dw = W * rowScale;
     const dx = (W - dw) * 0.5;
     const dh = Math.max(1.2, dy1 - dy0 + 0.9);
     ctx.drawImage(groundCanvas, 0, sy0, W, srcStep + 0.6, dx, dy0, dw, dh);
   }
-  // Atmospheric Horizon Fog at the top edge for genuine Flycam depth
+  // Subtle atmospheric depth haze at the top horizon (never turns black!)
   const fogK = clamp(p.tiltDeg / 38, 0, 1);
-  const fogH = H * lerp(0.10, 0.28, fogK);
+  const fogH = H * lerp(0.06, 0.16, fogK);
   const fog = ctx.createLinearGradient(0, 0, 0, fogH);
-  fog.addColorStop(0, `rgba(10, 18, 34, ${0.88 * fogK})`);
-  fog.addColorStop(0.45, `rgba(14, 24, 44, ${0.42 * fogK})`);
-  fog.addColorStop(1, 'rgba(14, 24, 44, 0)');
+  fog.addColorStop(0, `rgba(16, 28, 48, ${0.32 * fogK})`);
+  fog.addColorStop(0.55, `rgba(16, 28, 48, ${0.12 * fogK})`);
+  fog.addColorStop(1, 'rgba(16, 28, 48, 0)');
   ctx.fillStyle = fog;
   ctx.fillRect(0, 0, W, fogH);
 }
@@ -342,7 +344,7 @@ function loadImageFile(file) {
    ========================================================================== */
 function buildAiPromptForScenario() {
   return `Hãy đóng vai chuyên gia kịch bản Reels/TikTok bất động sản đất nền thực chiến.
-Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.4:
+Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.6:
 
 {
   "hook": {
@@ -398,6 +400,7 @@ function setToolActive(toolName) {
   });
   updateDrawBar();
   renderFrameAtTime(state.currentTime);
+  renderSceneStrip();
 }
 
 function syncHookInputsToUi() {
@@ -671,6 +674,7 @@ function openLayerModal(draftOrLayer, isEdit = false) {
   }
 
   state.pendingLayerDraft = isEdit ? null : draftOrLayer;
+  stopPlayback();
   state.editingLayerId = isEdit ? draftOrLayer.id : null;
   modal.classList.remove('hidden');
   setTimeout(() => lblInp.focus(), 60);
@@ -1004,7 +1008,7 @@ function drawEmptyPlaceholder() {
   ctx.fillStyle = '#f59e0b';
   ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('BĐS MAP STUDIO v3.4', W / 2, H * 0.43);
+  ctx.fillText('BĐS MAP STUDIO v3.6', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 28px "Be Vietnam Pro", sans-serif';
@@ -2187,7 +2191,7 @@ function renderFrameAtTime(t) {
 
   const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.36, W / 2, H / 2, H * 0.65);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.40)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.22)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
@@ -2218,6 +2222,7 @@ function getNormCoords(evt) {
 
 canvas.addEventListener('pointerdown', evt => {
   if (state.isExporting) return;
+  if (state.isPlaying) stopPlayback();
   canvas.setPointerCapture(evt.pointerId);
   const pt = getNormCoords(evt);
 
@@ -2453,6 +2458,71 @@ function updateDrawBar() {
 /* ==========================================================================
    UI LISTS (WITH QUICK 1-TAP PHOTO PiP, INLINE RADAR RADIUS & GROUP SELECT)
    ========================================================================== */
+
+/* ==========================================================================
+   v3.6 DYNAMIC SCENE STRIP (Auto-split by JSON steps & Voiceover timestamps)
+   ========================================================================== */
+function renderSceneStrip() {
+  const wrap = document.getElementById('sceneStripWrap');
+  const strip = document.getElementById('sceneStrip');
+  if (!wrap || !strip) return;
+
+  const units = getTimelineUnits();
+  const hasContent = units.length > 0 || state.hookEnabled || state.finaleMode !== 'none';
+  if (!hasContent) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+
+  const scenes = [];
+  if (state.hookEnabled && state.hookTitle) {
+    scenes.push({ id: 'HOOK', label: '🎣 Hook', time: 0.0, layerId: null });
+  }
+  units.forEach((u, idx) => {
+    const shortName = u.group
+      ? `Nhóm ${u.group} (${u.layers.length})`
+      : String(u.layers[0].label || `Cảnh ${idx + 1}`).slice(0, 14);
+    scenes.push({
+      id: u.key,
+      label: `${idx + 1}. ${shortName}`,
+      time: u.startTime,
+      layerId: u.layers[0].id
+    });
+  });
+  if (state.finaleMode !== 'none') {
+    scenes.push({ id: 'FINALE', label: '🏆 Chốt', time: getFinaleStartSec(), layerId: null });
+  }
+
+  // Determine which scene matches currentTime
+  let activeIdx = 0;
+  for (let i = 0; i < scenes.length; i++) {
+    if (state.currentTime >= scenes[i].time - 0.08) activeIdx = i;
+  }
+
+  strip.innerHTML = '';
+  scenes.forEach((sc, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scene-chip' + (idx === activeIdx ? ' active' : '');
+    btn.innerHTML = `<span>${escapeHtml(sc.label)}</span><span class="sc-time">${sc.time.toFixed(1)}s</span>`;
+    btn.onclick = () => {
+      // Clicking a scene ALWAYS pauses video immediately and jumps to that exact scene start
+      state._stopAtTime = null;
+      stopPlayback();
+      state.selectedLayerId = sc.layerId || null;
+      const qe = document.getElementById('btnQuickEditSelected');
+      if (qe) qe.classList.toggle('hidden', !sc.layerId);
+      const jumpT = Math.min(state.totalDuration - 0.05, sc.time + (sc.layerId ? 0.25 : 0.1));
+      seekToTime(Math.max(0, jumpT));
+      refreshLayerList();
+      renderSceneStrip();
+      showToast(`Đã dừng tại: ${sc.label} (${sc.time.toFixed(1)}s)`);
+    };
+    strip.appendChild(btn);
+  });
+}
+
 function refreshLayerList() {
   const wrap = document.getElementById('layerList');
   document.getElementById('layerCount').textContent = state.layers.length;
@@ -2547,6 +2617,7 @@ function refreshLayerList() {
     });
     wrap.appendChild(div);
   });
+  renderSceneStrip();
 }
 
 function refreshBadgeList() {
@@ -3192,7 +3263,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v3.4_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.6_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -3713,5 +3784,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // Boot UI sync & clean initial frame
   syncHookInputsToUi();
   syncFinaleInputsToUi();
+  renderSceneStrip();
   renderFrameAtTime(0);
 });
