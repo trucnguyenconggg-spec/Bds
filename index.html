@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>BĐS Map Studio v3.2 — Đa Kịch Bản • Ảnh Điểm PiP • Nhóm Sáng • MP4 1080p</title>
+  <title>BĐS Map Studio v3.3 — Undo/Replay • Chạm Sửa • Đa Góc Cam • Callout Khóa Màn Hình</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -15,8 +15,8 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1>BĐS Map Studio <span class="ver">v3.2</span></h1>
-        <p>Đa Kịch Bản • Ảnh Điểm PiP • Nhóm Đường • MP4 1080p</p>
+        <h1>BĐS Map Studio <span class="ver">v3.3</span></h1>
+        <p>Undo/Replay • Chạm Sửa • Đa Góc Cam • MP4 1080p</p>
       </div>
     </div>
     <div class="top-actions">
@@ -60,6 +60,13 @@
         <button id="btnPlayPause" class="btn-primary btn-sm">▶ Phát</button>
         <input id="seekBar" type="range" min="0" max="20" step="0.05" value="0" />
         <span id="timeDisplay" class="time-pill">0.0s / 20.0s</span>
+      </div>
+
+      <!-- QUICK UNDO / REPLAY BAR -->
+      <div class="quick-action-bar">
+        <button id="btnUndoLayer" class="btn-ghost btn-xs" title="Xóa nhanh lớp/điểm vừa thêm nhầm">↩ Hoàn tác lớp</button>
+        <button id="btnReplaySegment" class="btn-ghost btn-xs" title="Phát lại nhịp camera của điểm đang chọn hoặc hiện tại">🔁 Replay nhịp</button>
+        <button id="btnQuickEditSelected" class="btn-ghost btn-xs hidden" title="Mở hộp thoại sửa điểm đang chọn">✏️ Sửa điểm</button>
       </div>
 
       <!-- QUICK TOOL STRIP -->
@@ -425,10 +432,15 @@
         <input type="range" id="modalRadiusRange" min="0.08" max="0.48" step="0.01" value="0.27" />
       </div>
 
-      <div class="grid-3 mt-8">
+      <div class="grid-2 mt-8">
         <div>
-          <label class="lbl">Màu Spotlight</label>
-          <input type="color" id="modalColorInput" value="#00e5ff" />
+          <label class="lbl">Góc lia Camera</label>
+          <select id="modalCamModeSelect">
+            <option value="zoom_in" selected>🎯 Zoom cận mượt</option>
+            <option value="pan_slide">🚁 Lia ngang Flycam</option>
+            <option value="orbit_arc">🌀 Bay vòng cung (Orbit)</option>
+            <option value="pull_back">🗺️ Thu rộng toàn cảnh</option>
+          </select>
         </div>
         <div>
           <label class="lbl">Camera Zoom</label>
@@ -438,6 +450,13 @@
             <option value="1.55">1.55x (Cận)</option>
             <option value="1.9">1.90x (Sát)</option>
           </select>
+        </div>
+      </div>
+
+      <div class="grid-2 mt-8">
+        <div>
+          <label class="lbl">Màu Spotlight</label>
+          <input type="color" id="modalColorInput" value="#00e5ff" />
         </div>
         <div>
           <label class="lbl">Nhóm sáng</label>
@@ -481,9 +500,10 @@
         </div>
       </div>
 
-      <div class="grid-2 mt-12">
+      <div class="modal-footer-btns mt-12">
+        <button id="btnModalDelete" class="btn-danger hidden">🗑 Xóa</button>
         <button id="btnModalCancel" class="btn-ghost">Hủy</button>
-        <button id="btnModalSave" class="btn-primary">✔ Lưu điểm này</button>
+        <button id="btnModalSave" class="btn-primary">✔ Lưu</button>
       </div>
     </div>
   </div>

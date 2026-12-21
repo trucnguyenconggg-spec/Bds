@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v3.2 — Multi-Scenario Real Estate Video Studio
+   BĐS MAP STUDIO v3.3 — Multi-Scenario Real Estate Video Studio
    - Per-Layer Real Photo PiP Pop-up (e.g. Chợ, Trường, Bãi biển -> shows card if uploaded, skips cleanly if none!)
    - Multi-Layer Spotlight Groups (group A/B/C -> 2-3 major roads/POIs light up simultaneously & camera auto-frames bbox!)
    - Adjustable Radar Radius Slider (8% - 48% realtime preview + JSON "radius" support)
@@ -175,10 +175,15 @@ const state = {
   draftPoints: [],
   draggingBadgeId: null,
   draggingPoiId: null,
+  dragStartX: 0,
+  dragStartY: 0,
+  dragMoved: false,
   dragOffsetX: 0,
   dragOffsetY: 0,
   selectedLayerId: null,
   selectedBadgeId: null,
+  _screenCallouts: [],
+  _stopAtTime: null,
 
   // Modal state
   pendingLayerDraft: null,
@@ -265,7 +270,7 @@ function loadImageFile(file) {
    ========================================================================== */
 function buildAiPromptForScenario() {
   return `Hãy đóng vai chuyên gia kịch bản Reels/TikTok bất động sản đất nền thực chiến.
-Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.2:
+Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.3:
 
 {
   "hook": {
@@ -434,6 +439,7 @@ function applyJsonScript() {
       size: s.size || (s.type === 'radar' ? 18 : 14),
       radius: typeof s.radius === 'number' ? clamp(s.radius, 0.08, 0.48) : (typeof s.radiusPercent === 'number' ? clamp(s.radiusPercent / 100, 0.08, 0.48) : 0.27),
       zoom: parseFloat(s.zoom) || 1.35,
+      camMode: ['zoom_in', 'pan_slide', 'orbit_arc', 'pull_back'].includes(s.camMode) ? s.camMode : 'zoom_in',
       group: ['A', 'B', 'C'].includes(String(s.group || '').toUpperCase()) ? String(s.group).toUpperCase() : (s.group ? 'A' : ''),
       pipPos: ['auto', 'top-right', 'top-left', 'bottom-center'].includes(s.pipPos) ? s.pipPos : 'auto',
       pipSize: ['sm', 'md', 'lg'].includes(s.pipSize) ? s.pipSize : 'md',
@@ -530,7 +536,9 @@ function openLayerModal(draftOrLayer, isEdit = false) {
   const subInp = document.getElementById('modalSubInput');
   const colInp = document.getElementById('modalColorInput');
   const zoomSel = document.getElementById('modalZoomSelect');
+  const camSel = document.getElementById('modalCamModeSelect');
   const grpSel = document.getElementById('modalGroupSelect');
+  const delBtn = document.getElementById('btnModalDelete');
   const iconGrp = document.getElementById('modalIconGroup');
   const radGrp = document.getElementById('modalRadiusGroup');
   const radRng = document.getElementById('modalRadiusRange');
@@ -553,7 +561,9 @@ function openLayerModal(draftOrLayer, isEdit = false) {
   colInp.value = draftOrLayer.color || (draftOrLayer.type === 'plot' ? '#f59e0b' : '#00e5ff');
   zoomSel.value = String(draftOrLayer.cameraZoom || 1.3);
   if (!zoomSel.value) zoomSel.value = '1.3';
+  if (camSel) camSel.value = draftOrLayer.camMode || 'zoom_in';
   grpSel.value = draftOrLayer.group || '';
+  if (delBtn) delBtn.classList.toggle('hidden', !isEdit);
   pipPosSel.value = draftOrLayer.pipPos || 'auto';
   pipSizeSel.value = draftOrLayer.pipSize || 'md';
 
@@ -607,6 +617,7 @@ function saveLayerModal() {
   const sub = document.getElementById('modalSubInput').value.trim();
   const color = document.getElementById('modalColorInput').value;
   const zoom = parseFloat(document.getElementById('modalZoomSelect').value) || 1.3;
+  const camMode = document.getElementById('modalCamModeSelect').value || 'zoom_in';
   const group = document.getElementById('modalGroupSelect').value;
   const radius = parseFloat(document.getElementById('modalRadiusRange').value) || 0.27;
   const pipPos = document.getElementById('modalPipPosSelect').value;
@@ -619,6 +630,7 @@ function saveLayerModal() {
       l.sub = sub;
       l.color = color;
       l.cameraZoom = zoom;
+      l.camMode = camMode;
       l.group = group;
       l.pipPos = pipPos;
       l.pipSize = pipSize;
@@ -647,6 +659,7 @@ function saveLayerModal() {
       sub,
       color,
       cameraZoom: zoom,
+      camMode,
       group,
       pipPos,
       pipSize,
@@ -785,12 +798,37 @@ function computeCameraAtTime(t) {
     if (t < u.startTime) return prev;
 
     const holdProg = clamp((t - u.startTime) / segDur, 0, 1);
-    const liveZoom = targetZoom + holdProg * 0.07;
+    const camMode = u.layers[0].camMode || 'zoom_in';
+    let liveZoom = targetZoom;
+    let driftX = 0, driftY = 0, rotDeg = 0;
+
+    if (camMode === 'pan_slide') {
+      // Smooth horizontal Flycam slide across the point
+      liveZoom = Math.max(1.18, targetZoom);
+      driftX = lerp(-0.045, 0.045, easeInOutCubic(holdProg));
+      rotDeg = lerp(-1.2, 1.2, holdProg);
+    } else if (camMode === 'orbit_arc') {
+      // Subtle curved Orbit drift with slight cinema tilt
+      liveZoom = Math.max(1.2, targetZoom + Math.sin(holdProg * Math.PI) * 0.08);
+      driftX = Math.sin(holdProg * Math.PI) * 0.038;
+      driftY = (Math.cos(holdProg * Math.PI) - 1) * 0.018;
+      rotDeg = lerp(-3.5, 3.5, easeInOutCubic(holdProg));
+    } else if (camMode === 'pull_back') {
+      // Dramatic reveal pulling back from close-up to wider map context
+      liveZoom = Math.max(1.02, lerp(Math.min(1.65, targetZoom + 0.25), Math.max(1.02, targetZoom - 0.12), easeOutCubic(holdProg)));
+    } else {
+      // zoom_in (default smooth push-in)
+      liveZoom = targetZoom + holdProg * 0.09;
+    }
+
+    const rawCx = cx + driftX;
+    const rawCy = cy + driftY;
     const target = {
-      cx: clamp(cx, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
-      cy: clamp(cy, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
+      cx: clamp(rawCx, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
+      cy: clamp(rawCy, 0.5 / liveZoom, 1 - 0.5 / liveZoom),
       zoom: liveZoom,
-      angle: (cx - 0.5) * 26
+      angle: (cx - 0.5) * 24,
+      rot: rotDeg
     };
 
     if (t >= u.startTime && t < u.startTime + transDur) {
@@ -799,7 +837,8 @@ function computeCameraAtTime(t) {
         cx: lerp(prev.cx, target.cx, k),
         cy: lerp(prev.cy, target.cy, k),
         zoom: lerp(prev.zoom, target.zoom, k),
-        angle: lerp(prev.angle, target.angle, k)
+        angle: lerp(prev.angle, target.angle, k),
+        rot: lerp(prev.rot || 0, target.rot || 0, k)
       };
     }
 
@@ -886,7 +925,7 @@ function drawEmptyPlaceholder() {
   ctx.fillStyle = '#f59e0b';
   ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('BĐS MAP STUDIO v3.2', W / 2, H * 0.43);
+  ctx.fillText('BĐS MAP STUDIO v3.3', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 28px "Be Vietnam Pro", sans-serif';
@@ -928,6 +967,34 @@ function renderSpotlightScrim(activeUnit, t) {
   halo.addColorStop(1, hexToRgba(mainColor, 0));
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, W, H);
+}
+
+function queueScreenCallout(mapX, mapY, title, sub, accentColor, isActive = true, elapsed = 99, layerId = null) {
+  state._screenCallouts.push({ mapX, mapY, title, sub, accentColor, isActive, elapsed, layerId });
+}
+
+function mapToScreen(mx, my, cam) {
+  let dx = (mx - cam.cx * W) * cam.zoom;
+  let dy = (my - cam.cy * H) * cam.zoom;
+  if (cam.rot) {
+    const rad = (cam.rot * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const rx = dx * cos - dy * sin;
+    const ry = dx * sin + dy * cos;
+    dx = rx; dy = ry;
+  }
+  return { x: W / 2 + dx, y: H / 2 + dy };
+}
+
+function renderScreenCallouts(cam) {
+  if (!state._screenCallouts || !state._screenCallouts.length) return;
+  state._screenCallouts.forEach(item => {
+    const scr = mapToScreen(item.mapX, item.mapY, cam);
+    // Keep leader anchor slightly clamped if point is right on screen edge
+    const ax = clamp(scr.x, EDGE_PAD + 14, W - EDGE_PAD - 14);
+    const ay = clamp(scr.y, EDGE_PAD + 60, H - EDGE_PAD - 40);
+    drawCalloutCard(ax, ay, item.title, item.sub, item.accentColor, item.isActive, item.elapsed);
+  });
 }
 
 function drawCalloutCard(anchorX, anchorY, title, sub, accentColor, isActive = true, elapsed = 99) {
@@ -1075,7 +1142,7 @@ function renderLayer(l, t, activeUnit) {
     const c = getLayerCenter(l);
     const cx = c.x * W, cy = c.y * H;
     if (isActive) drawShockwavesAndSparks(cx, cy, l.color, t, elapsed);
-    if (l.label) drawCalloutCard(cx, cy, '📌 ' + l.label, l.sub || '', l.color, isActive, elapsed);
+    if (l.label) queueScreenCallout(cx, cy, '📌 ' + l.label, l.sub || '', l.color, isActive, elapsed, l.id);
   }
 
   else if (l.type === 'road' && l.points.length >= 2) {
@@ -1142,7 +1209,7 @@ function renderLayer(l, t, activeUnit) {
 
     if (l.label && prog > 0.25) {
       const mid = pts[Math.floor(pts.length / 2)];
-      drawCalloutCard(mid.x, mid.y, '🛣️ ' + l.label, l.sub || '', l.color, isActive, elapsed);
+      queueScreenCallout(mid.x, mid.y, '🛣️ ' + l.label, l.sub || '', l.color, isActive, elapsed, l.id);
     }
   }
 
@@ -1193,7 +1260,7 @@ function renderLayer(l, t, activeUnit) {
     }
 
     if (l.label && prog > 0.35) {
-      drawCalloutCard(cx, cy - maxR, '📡 ' + l.label, l.sub || '', l.color, isActive, elapsed);
+      queueScreenCallout(cx, cy - maxR, '📡 ' + l.label, l.sub || '', l.color, isActive, elapsed, l.id);
     }
   }
 
@@ -1224,7 +1291,7 @@ function renderLayer(l, t, activeUnit) {
     ctx.restore();
 
     if (l.label) {
-      drawCalloutCard(px, py - 24, l.label, l.sub || '', l.color, isActive, elapsed);
+      queueScreenCallout(px, py - 24, l.label, l.sub || '', l.color, isActive, elapsed, l.id);
     }
   }
 
@@ -1265,7 +1332,7 @@ function renderLayer(l, t, activeUnit) {
 
     if (l.label && prog > 0.35) {
       const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5;
-      drawCalloutCard(mx, my, '➡️ ' + l.label, l.sub || '', l.color, isActive, elapsed);
+      queueScreenCallout(mx, my, '➡️ ' + l.label, l.sub || '', l.color, isActive, elapsed, l.id);
     }
   }
   ctx.restore();
@@ -1817,11 +1884,13 @@ function renderFrameAtTime(t) {
     return;
   }
 
+  state._screenCallouts = [];
   const cam = computeCameraAtTime(t);
   const activeUnit = (state.isPlaying || state.isExporting || state.spotlightEnabled) ? getActiveUnitAtTime(t) : null;
 
   ctx.save();
   ctx.translate(W / 2, H / 2);
+  if (cam.rot) ctx.rotate((cam.rot * Math.PI) / 180);
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-cam.cx * W, -cam.cy * H);
 
@@ -1853,7 +1922,8 @@ function renderFrameAtTime(t) {
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
-  // Screen-space layers (always razor sharp!)
+  // Screen-space layers (always razor sharp & NEVER clipped off-screen!)
+  renderScreenCallouts(cam);
   renderActivePipPhotos(activeUnit, t, cam);
   renderFlycamHud(t, cam);
   renderHookOverlay(t);
@@ -1879,6 +1949,10 @@ canvas.addEventListener('pointerdown', evt => {
   const pt = getNormCoords(evt);
 
   if (state.tool === 'select') {
+    state.dragStartX = pt.x;
+    state.dragStartY = pt.y;
+    state.dragMoved = false;
+
     for (let i = state.badges.length - 1; i >= 0; i--) {
       const b = state.badges[i];
       const box = getBadgeBox(b);
@@ -1893,20 +1967,25 @@ canvas.addEventListener('pointerdown', evt => {
         return;
       }
     }
+    // Check ANY layer's center/pin so tapping any Plot/Road/POI/Radar/Arrow selects & allows quick tap-to-edit!
     for (let i = state.layers.length - 1; i >= 0; i--) {
       const l = state.layers[i];
-      if ((l.type === 'poi' || l.type === 'radar') && l.points.length) {
-        const d = Math.hypot((pt.x - l.points[0].x) * W, (pt.y - l.points[0].y) * H);
-        if (d < 72) {
-          state.draggingPoiId = l.id;
-          state.selectedLayerId = l.id;
-          refreshLayerList();
-          renderFrameAtTime(state.currentTime);
-          return;
-        }
+      const c = getLayerCenter(l);
+      const d = Math.hypot((pt.x - c.x) * W, (pt.y - c.y) * H);
+      if (d < 85) {
+        state.draggingPoiId = l.id;
+        state.selectedLayerId = l.id;
+        const quickEditBtn = document.getElementById('btnQuickEditSelected');
+        if (quickEditBtn) quickEditBtn.classList.remove('hidden');
+        refreshLayerList();
+        renderFrameAtTime(state.currentTime);
+        return;
       }
     }
     state.selectedBadgeId = null;
+    state.selectedLayerId = null;
+    const quickEditBtn = document.getElementById('btnQuickEditSelected');
+    if (quickEditBtn) quickEditBtn.classList.add('hidden');
     renderFrameAtTime(state.currentTime);
     return;
   }
@@ -1955,6 +2034,9 @@ canvas.addEventListener('pointerdown', evt => {
 canvas.addEventListener('pointermove', evt => {
   if (!state.draggingBadgeId && !state.draggingPoiId) return;
   const pt = getNormCoords(evt);
+  if (Math.hypot((pt.x - state.dragStartX) * W, (pt.y - state.dragStartY) * H) > 12) {
+    state.dragMoved = true;
+  }
   if (state.draggingBadgeId) {
     const b = state.badges.find(x => x.id === state.draggingBadgeId);
     if (b) {
@@ -1965,9 +2047,9 @@ canvas.addEventListener('pointermove', evt => {
       b.y = box.cy / H;
       renderFrameAtTime(state.currentTime);
     }
-  } else if (state.draggingPoiId) {
+  } else if (state.draggingPoiId && state.dragMoved) {
     const l = state.layers.find(x => x.id === state.draggingPoiId);
-    if (l && l.points[0]) {
+    if (l && (l.type === 'poi' || l.type === 'radar') && l.points[0]) {
       l.points[0].x = pt.x;
       l.points[0].y = pt.y;
       renderFrameAtTime(state.currentTime);
@@ -1976,8 +2058,14 @@ canvas.addEventListener('pointermove', evt => {
 });
 
 canvas.addEventListener('pointerup', () => {
+  // If user tapped (didn't drag) a map layer while paused in Select mode -> open Edit/Delete modal immediately!
+  if (state.draggingPoiId && !state.dragMoved && !state.isPlaying && state.tool === 'select') {
+    const l = state.layers.find(x => x.id === state.draggingPoiId);
+    if (l) openLayerModal(l, true);
+  }
   state.draggingBadgeId = null;
   state.draggingPoiId = null;
+  state.dragMoved = false;
 });
 
 function addNewLayer(partial) {
@@ -2068,6 +2156,8 @@ function refreshLayerList() {
     const div = document.createElement('div');
     div.className = 'layer-item' + (state.selectedLayerId === l.id ? ' selected' : '');
 
+    const camNames = { zoom_in: 'Zoom', pan_slide: 'Lia', orbit_arc: 'Orbit', pull_back: 'Thu' };
+    const camBadge = `<span class="cam-pill">${camNames[l.camMode] || 'Zoom'}</span>`;
     const grpBadge = l.group ? `<span class="group-pill">Nhóm ${l.group}</span>` : '';
     const photoRow = l.photo
       ? `<div class="row-between"><span class="photo-tag">📸 ${escapeHtml(l.photoName || 'Đã gắn ảnh')}</span><button class="btn-danger btn-xs" data-delphoto="1">Bỏ ảnh</button></div>`
@@ -2078,7 +2168,7 @@ function refreshLayerList() {
 
     div.innerHTML = `
       <div class="item-head">
-        <span>${idx + 1}. ${l.icon || typeIcons[l.type] || '•'} <b>${escapeHtml(l.label)}</b> ${grpBadge}</span>
+        <span>${idx + 1}. ${l.icon || typeIcons[l.type] || '•'} <b>${escapeHtml(l.label)}</b> ${grpBadge} ${camBadge}</span>
         <div class="item-actions">
           <button class="btn-accent btn-xs" data-photo="1" title="Gắn ảnh nhỏ thực tế bật lên khi nói tới điểm này">📸 Ảnh</button>
           <button class="btn-ghost btn-xs" data-edit="1">✏️</button>
@@ -2589,7 +2679,15 @@ function startPlayback(fromTapSync = false) {
     if (!state.isPlaying) return;
     const elapsed = (performance.now() - state.playStartPerf) / 1000;
     state.currentTime = state.playStartOffset + elapsed;
+    if (state._stopAtTime !== null && state.currentTime >= state._stopAtTime) {
+      const endT = state._stopAtTime;
+      state._stopAtTime = null;
+      stopPlayback();
+      seekToTime(endT);
+      return;
+    }
     if (state.currentTime >= state.totalDuration) {
+      state._stopAtTime = null;
       stopPlayback();
       seekToTime(state.totalDuration);
       return;
@@ -2787,7 +2885,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v3.2_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.3_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -2892,6 +2990,69 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   document.getElementById('btnModalCancel').onclick = closeLayerModal;
   document.getElementById('btnModalSave').onclick = saveLayerModal;
+  document.getElementById('btnModalDelete').onclick = () => {
+    if (!state.editingLayerId) return;
+    const removed = state.layers.find(x => x.id === state.editingLayerId);
+    state.layers = state.layers.filter(x => x.id !== state.editingLayerId);
+    state.selectedLayerId = null;
+    document.getElementById('btnQuickEditSelected').classList.add('hidden');
+    closeLayerModal();
+    refreshLayerList();
+    renderFrameAtTime(state.currentTime);
+    if (removed) showToast(`Đã xóa: ${removed.label}`);
+  };
+
+  // v3.3 Quick Undo Layer (removes last added layer or cancels draft points!)
+  document.getElementById('btnUndoLayer').onclick = () => {
+    if (state.draftPoints.length > 0) {
+      state.draftPoints.pop();
+      updateDrawBar();
+      renderFrameAtTime(state.currentTime);
+      showToast('Đã lùi 1 điểm nháp vừa chấm!');
+      return;
+    }
+    if (!state.layers.length) {
+      showToast('Chưa có lớp nào để hoàn tác.');
+      return;
+    }
+    const last = state.layers.pop();
+    if (state.selectedLayerId === last.id) {
+      state.selectedLayerId = null;
+      document.getElementById('btnQuickEditSelected').classList.add('hidden');
+    }
+    refreshLayerList();
+    renderFrameAtTime(state.currentTime);
+    showToast(`↩ Đã hoàn tác: "${last.label}"`);
+  };
+
+  // v3.3 Replay current active segment / selected layer camera animation
+  document.getElementById('btnReplaySegment').onclick = () => {
+    if (!state.layers.length) {
+      seekToTime(0);
+      startPlayback();
+      return;
+    }
+    let targetLayer = state.layers.find(x => x.id === state.selectedLayerId);
+    if (!targetLayer) {
+      const unit = getActiveUnitAtTime(state.currentTime);
+      targetLayer = unit ? unit.layers[0] : state.layers[state.layers.length - 1];
+    }
+    const units = getTimelineUnits();
+    const uIdx = units.findIndex(u => u.layers.some(l => l.id === targetLayer.id));
+    const startT = Math.max(0, (targetLayer.startTime || 0) - 0.15);
+    const nextStart = (uIdx >= 0 && uIdx + 1 < units.length)
+      ? units[uIdx + 1].startTime
+      : Math.min(state.totalDuration, startT + 3.8);
+    state._stopAtTime = Math.min(state.totalDuration, nextStart + 0.1);
+    seekToTime(startT);
+    startPlayback();
+    showToast(`🔁 Phát lại nhịp: "${targetLayer.label}"`);
+  };
+
+  document.getElementById('btnQuickEditSelected').onclick = () => {
+    const l = state.layers.find(x => x.id === state.selectedLayerId);
+    if (l) openLayerModal(l, true);
+  };
 
   // Quick 1-tap photo upload from layer list
   document.getElementById('quickLayerPhotoInput').onchange = async e => {
@@ -2973,7 +3134,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // Playback
-  document.getElementById('btnPlayPause').onclick = () => state.isPlaying ? stopPlayback() : startPlayback();
+  document.getElementById('btnPlayPause').onclick = () => { state._stopAtTime = null; state.isPlaying ? stopPlayback() : startPlayback(); };
   document.getElementById('seekBar').oninput = e => { stopPlayback(); seekToTime(parseFloat(e.target.value)); };
 
   // Google Earth Video Upload

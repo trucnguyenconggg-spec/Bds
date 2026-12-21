@@ -475,3 +475,39 @@ button { font-family: inherit; cursor: pointer; }
   z-index: 100; box-shadow: 0 8px 24px rgba(0,0,0,0.55);
   max-width: 92vw; text-align: center;
 }
+
+/* v3.3 Quick Undo / Replay Bar & Modal Delete Button */
+.quick-action-bar {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.quick-action-bar .btn-xs {
+  flex: 1;
+  min-width: 100px;
+  text-align: center;
+  padding: 7px 8px;
+}
+.modal-footer-btns {
+  display: flex;
+  gap: 8px;
+}
+.modal-footer-btns button {
+  flex: 1;
+}
+.modal-footer-btns .btn-danger {
+  flex: 0.75;
+}
+.cam-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fcd34d;
+}
