@@ -260,10 +260,11 @@ body {
 }
 .json-card { border-color: rgba(245, 158, 11, 0.35); }
 .ai-card { border-color: rgba(0, 229, 255, 0.42); background: linear-gradient(180deg, rgba(0,229,255,0.06), var(--panel)); }
+.hook-card { border-color: rgba(16, 185, 129, 0.4); background: linear-gradient(180deg, rgba(16,185,129,0.06), var(--panel)); }
 .finale-card { border-color: rgba(245, 158, 11, 0.45); background: linear-gradient(180deg, rgba(245,158,11,0.07), var(--panel)); }
 .card h3 { font-size: 13.5px; font-weight: 800; margin-bottom: 7px; color: #fff; }
 .hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
-.lbl { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+.lbl { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
 
 input[type="text"], input[type="password"], input[type="number"], select, textarea {
   width: 100%;
@@ -271,8 +272,8 @@ input[type="text"], input[type="password"], input[type="number"], select, textar
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 12.5px;
+  padding: 8px 9px;
+  font-size: 12.2px;
   font-family: inherit;
 }
 textarea {
@@ -300,6 +301,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   color: var(--accent);
   cursor: pointer;
   margin-top: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .file-drop input { display: none; }
 
@@ -387,7 +391,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .layer-list, .badge-list {
   display: flex; flex-direction: column; gap: 8px; margin-top: 8px;
-  max-height: 360px; overflow-y: auto;
+  max-height: 440px; overflow-y: auto;
 }
 .layer-item, .badge-item {
   background: var(--card);
@@ -397,9 +401,33 @@ button { font-family: inherit; cursor: pointer; }
   display: flex; flex-direction: column; gap: 6px;
 }
 .layer-item.selected, .badge-item.selected { border-color: var(--accent); }
-.item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; }
+.item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; flex-wrap: wrap; }
+.item-actions { display: flex; gap: 4px; align-items: center; }
 .item-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.item-meta input, .item-meta select { padding: 5px 6px; font-size: 11px; }
+.item-meta-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 5px; }
+.item-meta input, .item-meta select, .item-meta-4 input, .item-meta-4 select { padding: 5px 5px; font-size: 11px; }
+
+.photo-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; color: #34d399; font-weight: 700;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 8px; padding: 3px 7px;
+}
+.group-pill {
+  font-size: 10px; font-weight: 800;
+  padding: 2px 6px; border-radius: 999px;
+  background: rgba(0, 229, 255, 0.15);
+  border: 1px solid rgba(0, 229, 255, 0.4);
+  color: var(--accent2);
+}
+.radius-inline {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-radius: 8px; padding: 5px 8px;
+  font-size: 11px; color: #fcd34d; font-weight: 700;
+}
 
 .checkbox-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
 .sync-controls { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
@@ -407,19 +435,21 @@ button { font-family: inherit; cursor: pointer; }
 
 .modal-backdrop {
   position: fixed; inset: 0;
-  background: rgba(5, 8, 15, 0.84);
+  background: rgba(5, 8, 15, 0.86);
   display: flex; align-items: center; justify-content: center;
   z-index: 90;
-  padding: 16px;
+  padding: 12px;
   backdrop-filter: blur(6px);
 }
 .modal-card {
-  width: 100%; max-width: 380px;
+  width: 100%; max-width: 390px;
+  max-height: 88vh;
+  overflow-y: auto;
   background: var(--panel);
   border: 1px solid rgba(0, 229, 255, 0.45);
   border-radius: 16px;
-  padding: 16px;
-  box-shadow: 0 20px 50px rgba(0,0,0,0.7);
+  padding: 15px;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.75);
 }
 .emoji-grid {
   display: grid;
