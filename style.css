@@ -401,8 +401,47 @@ button { font-family: inherit; cursor: pointer; }
   display: flex; flex-direction: column; gap: 6px;
 }
 .layer-item.selected, .badge-item.selected { border-color: var(--accent); }
-.item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; flex-wrap: wrap; }
-.item-actions { display: flex; gap: 4px; align-items: center; }
+.item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+.item-head > span {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+}
+.item-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.layer-item, .badge-item {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.item-meta, .item-meta-4 {
+  width: 100%;
+  min-width: 0;
+}
+.item-meta > div, .item-meta-4 > div {
+  min-width: 0;
+}
+.layer-list, .badge-list {
+  width: 100%;
+  overflow-x: hidden;
+}
 .item-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .item-meta-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 5px; }
 .item-meta input, .item-meta select, .item-meta-4 input, .item-meta-4 select { padding: 5px 5px; font-size: 11px; }
@@ -557,4 +596,20 @@ button { font-family: inherit; cursor: pointer; }
   border-color: var(--accent);
   color: #fff;
   box-shadow: 0 0 10px rgba(245, 158, 11, 0.28);
+}
+
+/* v3.7.1 Mobile overflow & delete button safety fix */
+.card, .panel-col, .tab-pane, .workspace {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .item-meta-4 {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .item-actions .btn-xs {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
 }
