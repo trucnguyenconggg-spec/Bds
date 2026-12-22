@@ -1056,12 +1056,12 @@ function drawEmptyPlaceholder() {
   for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
   ctx.fillStyle = '#e5b85b';
-  ctx.font = `900 44px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `900 44px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.textAlign = 'center';
   ctx.fillText('BĐS MAP STUDIO v3.9', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
-  ctx.font = `600 28px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `600 28px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.fillText('Bước 1: Nạp Google Earth & Giọng đọc ở Tab 1', W / 2, H * 0.49);
   ctx.fillText('Bước 2: Chọn kịch bản hoặc chấm điểm ở Tab 2', W / 2, H * 0.53);
 }
@@ -1122,7 +1122,7 @@ function renderBrandWatermark() {
   if (!state.wmEnabled || !state.wmText || !state.wmText.trim()) return;
   const txt = state.wmText.trim();
   ctx.save();
-  ctx.font = `800 22px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `800 22px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   const tw = ctx.measureText(txt).width;
   const bw = Math.min(W - 180, tw + 38);
   const bh = 46;
@@ -1819,19 +1819,19 @@ function renderActivePipPhotos(activeUnit, t, cam) {
   ctx.fillStyle = 'rgba(9, 14, 26, 0.82)';
   ctx.fill();
   ctx.fillStyle = '#2dd4a0';
-  ctx.font = `800 15px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `800 15px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('● ẢNH THỰC TẾ', px + 18 + tagW / 2, py + 18 + tagH / 2 + 1);
 
   // Caption footer
   ctx.textAlign = 'left';
-  ctx.font = `800 22px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `800 22px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.fillStyle = '#ffffff';
   const titleTxt = (l.icon ? l.icon + ' ' : '') + (l.label || 'Hình thực tế');
   ctx.fillText(titleTxt, px + 20, py + imgH + (l.sub ? 22 : 34), cardW - 40);
   if (l.sub) {
-    ctx.font = `600 17px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `600 17px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     ctx.fillStyle = l.color || '#f0c76e';
     ctx.fillText(l.sub, px + 20, py + imgH + 46, cardW - 40);
   }
@@ -1879,7 +1879,7 @@ function renderHookOverlay(t) {
     ctx.fill();
 
     // Big title
-    ctx.font = `900 58px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `900 58px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
     ctx.shadowBlur = 28;
     ctx.fillStyle = '#ffffff';
@@ -1887,7 +1887,7 @@ function renderHookOverlay(t) {
     ctx.shadowBlur = 0;
 
     if (state.hookSub) {
-      ctx.font = `800 28px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+      ctx.font = `800 28px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
       const tw = Math.min(W - 140, ctx.measureText(state.hookSub).width + 52);
       drawRoundedRect(ctx, W / 2 - tw / 2, H * 0.212, tw, 56, 28);
       ctx.fillStyle = col;
@@ -1900,7 +1900,7 @@ function renderHookOverlay(t) {
     ctx.translate(0, slide);
     // Upper dark badge
     if (state.hookSub) {
-      ctx.font = `800 26px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+      ctx.font = `800 26px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
       const sw = Math.min(W - 120, ctx.measureText(state.hookSub).width + 54);
       drawRoundedRect(ctx, W / 2 - sw / 2, H * 0.115, sw, 56, 16);
       ctx.fillStyle = 'rgba(10, 14, 24, 0.92)';
@@ -1912,7 +1912,7 @@ function renderHookOverlay(t) {
       ctx.fillText(state.hookSub.toUpperCase(), W / 2, H * 0.115 + 29, sw - 28);
     }
     // Lower contrasting highlight block
-    ctx.font = `900 44px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `900 44px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     const mw = Math.min(W - 96, ctx.measureText(state.hookTitle).width + 64);
     drawRoundedRect(ctx, W / 2 - mw / 2, H * 0.168, mw, 86, 20);
     ctx.fillStyle = col;
@@ -1935,17 +1935,17 @@ function renderHookOverlay(t) {
     ctx.strokeStyle = col;
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.font = `900 38px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `900 38px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(state.hookTitle, W / 2, state.hookSub ? (my + 48) : (my + mh / 2), mw - 44);
     if (state.hookSub) {
-      ctx.font = `700 24px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+      ctx.font = `700 24px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
       ctx.fillStyle = col;
       ctx.fillText(state.hookSub, W / 2, my + 90, mw - 44);
     }
   } else {
     // clean: tiny pill at top so Google Earth footage breathes 100%
-    ctx.font = `800 26px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `800 26px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     const txt = state.hookSub ? `${state.hookTitle} • ${state.hookSub}` : state.hookTitle;
     const tw = Math.min(W - 96, ctx.measureText(txt).width + 52);
     drawRoundedRect(ctx, W / 2 - tw / 2, H * 0.095, tw, 54, 27);
@@ -1992,7 +1992,7 @@ function renderFlycamHud(t, cam) {
   ctx.moveTo(0, 20); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath();
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
 
-  ctx.font = `800 13px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `800 13px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.fillText('N', 0, -23);
@@ -2028,7 +2028,7 @@ function drawShimmerCta(cx, cy, w, h, text, elapsed) {
   ctx.fillRect(x, y, w, h);
   ctx.restore();
 
-  ctx.font = `900 32px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `900 32px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.fillStyle = '#090d16';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -2089,7 +2089,7 @@ function renderCinematicFinale(t) {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `900 48px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `900 48px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.fillStyle = '#ffffff';
   ctx.shadowColor = 'rgba(0,0,0,0.75)';
   ctx.shadowBlur = 20;
@@ -2122,11 +2122,11 @@ function renderCinematicFinale(t) {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    ctx.font = `700 18px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `700 18px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(st.lbl, x + cardW / 2, cardsY + 46);
 
-    ctx.font = `900 35px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+    ctx.font = `900 35px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     ctx.fillStyle = st.col;
     ctx.fillText(st.val || '—', x + cardW / 2, cardsY + 102, cardW - 28);
     ctx.restore();
@@ -2265,7 +2265,7 @@ function renderSafeZone() {
   ctx.setLineDash([12, 10]);
   ctx.strokeRect(24, H * 0.10, W - 48, H * 0.68);
   ctx.fillStyle = '#fca5a5';
-  ctx.font = `700 24px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
+  ctx.font = `700 24px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   ctx.textAlign = 'center';
   ctx.fillText('VÙNG CHE BỞI CAPTION & NÚT TIKTOK / REELS', W / 2, H * 0.89);
   ctx.restore();
