@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v3.7 — Multi-Scenario Real Estate Video Studio
+   BĐS MAP STUDIO v3.8 — Multi-Scenario Real Estate Video Studio
    - Per-Layer Real Photo PiP Pop-up (e.g. Chợ, Trường, Bãi biển -> shows card if uploaded, skips cleanly if none!)
    - Multi-Layer Spotlight Groups (group A/B/C -> 2-3 major roads/POIs light up simultaneously & camera auto-frames bbox!)
    - Adjustable Radar Radius Slider (8% - 48% realtime preview + JSON "radius" support)
@@ -344,7 +344,7 @@ function loadImageFile(file) {
    ========================================================================== */
 function buildAiPromptForScenario() {
   return `Hãy đóng vai chuyên gia kịch bản Reels/TikTok bất động sản đất nền thực chiến.
-Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.7:
+Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.8:
 
 {
   "hook": {
@@ -513,7 +513,8 @@ function applyJsonScript() {
       sub: s.sub || '',
       icon: s.icon || '📍',
       color: s.color || '#4fd1e8',
-      size: s.size || (s.type === 'radar' ? 18 : 14),
+      size: clamp(parseFloat(s.size || s.width) || (s.type === 'radar' ? 18 : (s.type === 'arrow' ? 12 : 14)), 6, 36),
+      arrowStyle: ['dashed', 'curved', 'solid'].includes(s.arrowStyle) ? s.arrowStyle : 'dashed',
       radius: typeof s.radius === 'number' ? clamp(s.radius, 0.08, 0.48) : (typeof s.radiusPercent === 'number' ? clamp(s.radiusPercent / 100, 0.08, 0.48) : 0.27),
       zoom: parseFloat(s.zoom) || 1.35,
       camMode: ['zoom_in', 'pan_slide', 'orbit_arc', 'pull_back'].includes(s.camMode) ? s.camMode : 'zoom_in',
@@ -620,6 +621,11 @@ function openLayerModal(draftOrLayer, isEdit = false) {
   const radGrp = document.getElementById('modalRadiusGroup');
   const radRng = document.getElementById('modalRadiusRange');
   const radVal = document.getElementById('modalRadiusVal');
+  const roadWGrp = document.getElementById('modalRoadWidthGroup');
+  const roadWRng = document.getElementById('modalRoadWidthRange');
+  const roadWVal = document.getElementById('modalRoadWidthVal');
+  const arrGrp = document.getElementById('modalArrowStyleGroup');
+  const arrSel = document.getElementById('modalArrowStyleSelect');
   const pipPosSel = document.getElementById('modalPipPosSelect');
   const pipSizeSel = document.getElementById('modalPipSizeSelect');
   const photoLbl = document.getElementById('modalPhotoLabel');
@@ -675,6 +681,22 @@ function openLayerModal(draftOrLayer, isEdit = false) {
     radGrp.classList.add('hidden');
   }
 
+  if (draftOrLayer.type === 'road') {
+    roadWGrp.classList.remove('hidden');
+    const rw = clamp(parseFloat(draftOrLayer.size) || 14, 6, 34);
+    roadWRng.value = rw;
+    roadWVal.textContent = Math.round(rw) + 'px';
+  } else {
+    roadWGrp.classList.add('hidden');
+  }
+
+  if (draftOrLayer.type === 'arrow') {
+    arrGrp.classList.remove('hidden');
+    arrSel.value = draftOrLayer.arrowStyle || 'dashed';
+  } else {
+    arrGrp.classList.add('hidden');
+  }
+
   state.pendingLayerDraft = isEdit ? null : draftOrLayer;
   stopPlayback();
   state.editingLayerId = isEdit ? draftOrLayer.id : null;
@@ -698,6 +720,8 @@ function saveLayerModal() {
   const camMode = document.getElementById('modalCamModeSelect').value || 'zoom_in';
   const group = document.getElementById('modalGroupSelect').value;
   const radius = parseFloat(document.getElementById('modalRadiusRange').value) || 0.27;
+  const roadWidth = clamp(parseFloat(document.getElementById('modalRoadWidthRange').value) || 14, 6, 34);
+  const arrowStyle = document.getElementById('modalArrowStyleSelect').value || 'dashed';
   const pipPos = document.getElementById('modalPipPosSelect').value;
   const pipSize = document.getElementById('modalPipSizeSelect').value;
 
@@ -716,6 +740,8 @@ function saveLayerModal() {
       l.photoName = state.modalTempPhotoName;
       if (l.type === 'poi') l.icon = state.modalSelectedEmoji;
       if (l.type === 'radar') l.radius = radius;
+      if (l.type === 'road') l.size = roadWidth;
+      if (l.type === 'arrow') l.arrowStyle = arrowStyle;
 
       // Sync group startTime if assigned to existing group
       if (group) {
@@ -745,7 +771,9 @@ function saveLayerModal() {
       photoName: state.modalTempPhotoName,
       startTime: peer ? peer.startTime : undefined,
       icon: d.type === 'poi' ? state.modalSelectedEmoji : undefined,
-      radius: d.type === 'radar' ? radius : undefined
+      radius: d.type === 'radar' ? radius : undefined,
+      size: d.type === 'road' ? roadWidth : d.size,
+      arrowStyle: d.type === 'arrow' ? arrowStyle : undefined
     });
   }
   closeLayerModal();
@@ -1016,7 +1044,7 @@ function drawEmptyPlaceholder() {
   ctx.fillStyle = '#e5b85b';
   ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('BĐS MAP STUDIO v3.7', W / 2, H * 0.43);
+  ctx.fillText('BĐS MAP STUDIO v3.8', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 28px "Be Vietnam Pro", sans-serif';
@@ -1569,32 +1597,117 @@ function renderLayer(l, t, activeUnit, targetCtx = ctx) {
   else if (l.type === 'arrow' && l.points.length >= 2) {
     const p0 = { x: l.points[0].x * W, y: l.points[0].y * H };
     const p1 = { x: l.points[1].x * W, y: l.points[1].y * H };
-    const curX = lerp(p0.x, p1.x, easeInOutCubic(prog));
-    const curY = lerp(p0.y, p1.y, easeInOutCubic(prog));
+    const u = easeInOutCubic(prog);
+    const style = l.arrowStyle || 'dashed';
+    const baseW = (l.size || 12) * (isActive ? 1.25 : 0.9);
 
-    targetCtx.save();
-    targetCtx.setLineDash([24, 14]);
-    targetCtx.lineDashOffset = -t * 95;
-    targetCtx.strokeStyle = l.color;
-    targetCtx.lineWidth = (l.size || 12) * (isActive ? 1.25 : 0.9);
-    targetCtx.lineCap = 'round';
-    targetCtx.shadowColor = l.color;
-    targetCtx.shadowBlur = isActive ? 28 : 10;
-    targetCtx.beginPath();
-    targetCtx.moveTo(p0.x, p0.y);
-    targetCtx.lineTo(curX, curY);
-    targetCtx.stroke();
-    targetCtx.restore();
+    let tipX, tipY, angle, labelX, labelY;
 
-    const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    if (style === 'curved') {
+      // Gentle quadratic arc curving gracefully upward/outward
+      const dx = p1.x - p0.x, dy = p1.y - p0.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      // Normal vector pointing upward-ish for natural cinematic arc
+      let nx = -dy / dist, ny = dx / dist;
+      if (ny > 0) { nx = -nx; ny = -ny; }
+      const bow = clamp(dist * 0.22, 36, 150);
+      const cp = { x: (p0.x + p1.x) * 0.5 + nx * bow, y: (p0.y + p1.y) * 0.5 + ny * bow };
+
+      // De Casteljau split at parameter u for exact progressive curve growth
+      const q0x = lerp(p0.x, cp.x, u), q0y = lerp(p0.y, cp.y, u);
+      const q1x = lerp(cp.x, p1.x, u), q1y = lerp(cp.y, p1.y, u);
+      tipX = lerp(q0x, q1x, u);
+      tipY = lerp(q0y, q1y, u);
+      angle = Math.atan2(tipY - q0y, tipX - q0x);
+      labelX = 0.25 * p0.x + 0.5 * cp.x + 0.25 * p1.x;
+      labelY = 0.25 * p0.y + 0.5 * cp.y + 0.25 * p1.y;
+
+      // Base glowing curved path
+      targetCtx.save();
+      targetCtx.strokeStyle = l.color;
+      targetCtx.lineWidth = baseW;
+      targetCtx.lineCap = 'round';
+      targetCtx.shadowColor = l.color;
+      targetCtx.shadowBlur = isActive ? 28 : 10;
+      targetCtx.beginPath();
+      targetCtx.moveTo(p0.x, p0.y);
+      targetCtx.quadraticCurveTo(q0x, q0y, tipX, tipY);
+      targetCtx.stroke();
+
+      // Animated bright flow streak along the curve
+      targetCtx.shadowBlur = 10;
+      targetCtx.shadowColor = '#ffffff';
+      targetCtx.setLineDash([22, 42]);
+      targetCtx.lineDashOffset = -t * 155;
+      targetCtx.strokeStyle = 'rgba(255,255,255,0.9)';
+      targetCtx.lineWidth = Math.max(3.5, baseW * 0.42);
+      targetCtx.beginPath();
+      targetCtx.moveTo(p0.x, p0.y);
+      targetCtx.quadraticCurveTo(q0x, q0y, tipX, tipY);
+      targetCtx.stroke();
+      targetCtx.restore();
+    } else if (style === 'solid') {
+      // Straight solid glowing line with animated moving light pulse
+      tipX = lerp(p0.x, p1.x, u);
+      tipY = lerp(p0.y, p1.y, u);
+      angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      labelX = (p0.x + p1.x) * 0.5;
+      labelY = (p0.y + p1.y) * 0.5;
+
+      targetCtx.save();
+      targetCtx.strokeStyle = l.color;
+      targetCtx.lineWidth = baseW;
+      targetCtx.lineCap = 'round';
+      targetCtx.shadowColor = l.color;
+      targetCtx.shadowBlur = isActive ? 28 : 10;
+      targetCtx.beginPath();
+      targetCtx.moveTo(p0.x, p0.y);
+      targetCtx.lineTo(tipX, tipY);
+      targetCtx.stroke();
+
+      // Moving energy pulse gliding continuously from start to tip
+      targetCtx.shadowBlur = 14;
+      targetCtx.shadowColor = '#ffffff';
+      targetCtx.setLineDash([34, 78]);
+      targetCtx.lineDashOffset = -t * 210;
+      targetCtx.strokeStyle = 'rgba(255,255,255,0.92)';
+      targetCtx.lineWidth = Math.max(4, baseW * 0.45);
+      targetCtx.beginPath();
+      targetCtx.moveTo(p0.x, p0.y);
+      targetCtx.lineTo(tipX, tipY);
+      targetCtx.stroke();
+      targetCtx.restore();
+    } else {
+      // Default: dashed moving straight arrow
+      tipX = lerp(p0.x, p1.x, u);
+      tipY = lerp(p0.y, p1.y, u);
+      angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      labelX = (p0.x + p1.x) * 0.5;
+      labelY = (p0.y + p1.y) * 0.5;
+
+      targetCtx.save();
+      targetCtx.setLineDash([24, 14]);
+      targetCtx.lineDashOffset = -t * 95;
+      targetCtx.strokeStyle = l.color;
+      targetCtx.lineWidth = baseW;
+      targetCtx.lineCap = 'round';
+      targetCtx.shadowColor = l.color;
+      targetCtx.shadowBlur = isActive ? 28 : 10;
+      targetCtx.beginPath();
+      targetCtx.moveTo(p0.x, p0.y);
+      targetCtx.lineTo(tipX, tipY);
+      targetCtx.stroke();
+      targetCtx.restore();
+    }
+
     const headLen = isActive ? 36 : 26;
     targetCtx.fillStyle = '#ffffff';
     targetCtx.strokeStyle = l.color;
     targetCtx.lineWidth = 4;
     targetCtx.beginPath();
-    targetCtx.moveTo(curX, curY);
-    targetCtx.lineTo(curX - headLen * Math.cos(angle - Math.PI / 6), curY - headLen * Math.sin(angle - Math.PI / 6));
-    targetCtx.lineTo(curX - headLen * Math.cos(angle + Math.PI / 6), curY - headLen * Math.sin(angle + Math.PI / 6));
+    targetCtx.moveTo(tipX, tipY);
+    targetCtx.lineTo(tipX - headLen * Math.cos(angle - Math.PI / 6), tipY - headLen * Math.sin(angle - Math.PI / 6));
+    targetCtx.lineTo(tipX - headLen * Math.cos(angle + Math.PI / 6), tipY - headLen * Math.sin(angle + Math.PI / 6));
     targetCtx.closePath();
     targetCtx.fill();
     targetCtx.stroke();
@@ -1602,10 +1715,9 @@ function renderLayer(l, t, activeUnit, targetCtx = ctx) {
     if (isActive && prog > 0.85) drawShockwavesAndSparks(p1.x, p1.y, l.color, t, Math.max(0, elapsed - 0.8), targetCtx);
 
     if (l.label && prog > 0.25) {
-      const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5;
       const animTitle = '➡️ ' + formatAnimatedDistanceText(l.label, prog);
       const animSub = formatAnimatedDistanceText(l.sub || '', prog);
-      queueScreenCallout(mx, my, animTitle, animSub, l.color, isActive || isSelEdit, elapsed, l.id, exitAlpha);
+      queueScreenCallout(labelX, labelY, animTitle, animSub, l.color, isActive || isSelEdit, elapsed, l.id, exitAlpha);
     }
   }
   targetCtx.restore();
@@ -2439,7 +2551,7 @@ function finishDraftLayer() {
     const peer = qStep.group ? state.layers.find(x => x.group === qStep.group) : null;
     addNewLayer({
       type: state.tool, label: qStep.label, sub: qStep.sub, color: qStep.color,
-      size: qStep.size, cameraZoom: qStep.zoom, group: qStep.group,
+      size: qStep.size, arrowStyle: qStep.arrowStyle || 'dashed', cameraZoom: qStep.zoom, group: qStep.group,
       pipPos: qStep.pipPos, pipSize: qStep.pipSize, voice: qStep.voice,
       startTime: peer ? peer.startTime : undefined, points: ptsCopy
     });
@@ -2477,7 +2589,7 @@ function updateDrawBar() {
    ========================================================================== */
 
 /* ==========================================================================
-   v3.7 DYNAMIC SCENE STRIP (Auto-split by JSON steps & Voiceover timestamps)
+   v3.8 DYNAMIC SCENE STRIP (Auto-split by JSON steps & Voiceover timestamps)
    ========================================================================== */
 function renderSceneStrip() {
   const wrap = document.getElementById('sceneStripWrap');
@@ -2559,6 +2671,12 @@ function refreshLayerList() {
     const radiusRow = l.type === 'radar'
       ? `<div class="radius-inline"><span>Bán kính: <b data-rval="1">${Math.round((l.radius || 0.27) * 100)}%</b></span><input type="range" min="0.08" max="0.48" step="0.01" value="${l.radius || 0.27}" data-f="radius" style="flex:1" /></div>`
       : '';
+    const roadWidthRow = l.type === 'road'
+      ? `<div class="road-width-inline"><span>Độ rộng: <b data-rwval="1">${Math.round(l.size || 14)}px</b></span><input type="range" min="6" max="34" step="1" value="${l.size || 14}" data-f="size" style="flex:1" /></div>`
+      : '';
+    const arrowStyleRow = l.type === 'arrow'
+      ? `<div class="arrow-style-inline"><span>Kiểu mũi tên:</span><select data-f="arrowStyle"><option value="dashed" ${(l.arrowStyle || 'dashed') === 'dashed' ? 'selected' : ''}>Nét đứt</option><option value="curved" ${l.arrowStyle === 'curved' ? 'selected' : ''}>Cong nhẹ</option><option value="solid" ${l.arrowStyle === 'solid' ? 'selected' : ''}>Thẳng liền</option></select></div>`
+      : '';
 
     div.innerHTML = `
       <div class="item-head">
@@ -2571,6 +2689,8 @@ function refreshLayerList() {
       </div>
       ${photoRow}
       ${radiusRow}
+      ${roadWidthRow}
+      ${arrowStyleRow}
       <div class="item-meta-4">
         <div><label class="lbl">Giây (s)</label><input type="number" step="0.1" min="0" value="${l.startTime}" data-f="startTime" /></div>
         <div><label class="lbl">Zoom</label><input type="number" step="0.05" min="1" max="2.5" value="${l.cameraZoom || 1.3}" data-f="cameraZoom" /></div>
@@ -2619,6 +2739,12 @@ function refreshLayerList() {
           l.radius = clamp(parseFloat(inp.value) || 0.27, 0.08, 0.48);
           const rv = div.querySelector('[data-rval]');
           if (rv) rv.textContent = Math.round(l.radius * 100) + '%';
+        } else if (f === 'size') {
+          l.size = clamp(parseFloat(inp.value) || 14, 6, 34);
+          const rwv = div.querySelector('[data-rwval]');
+          if (rwv) rwv.textContent = Math.round(l.size) + 'px';
+        } else if (f === 'arrowStyle') {
+          l.arrowStyle = inp.value || 'dashed';
         } else if (f === 'group') {
           l.group = inp.value;
           if (l.group) {
@@ -3280,7 +3406,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v3.7_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.8_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -3359,6 +3485,27 @@ document.addEventListener('DOMContentLoaded', () => {
       const l = state.layers.find(x => x.id === state.editingLayerId);
       if (l && l.type === 'radar') {
         l.radius = r;
+        renderFrameAtTime(state.currentTime);
+      }
+    }
+  };
+  document.getElementById('modalRoadWidthRange').oninput = e => {
+    const rw = clamp(parseFloat(e.target.value) || 14, 6, 34);
+    document.getElementById('modalRoadWidthVal').textContent = Math.round(rw) + 'px';
+    if (state.editingLayerId) {
+      const l = state.layers.find(x => x.id === state.editingLayerId);
+      if (l && l.type === 'road') {
+        l.size = rw;
+        renderFrameAtTime(state.currentTime);
+      }
+    }
+  };
+  document.getElementById('modalArrowStyleSelect').onchange = e => {
+    const st = e.target.value || 'dashed';
+    if (state.editingLayerId) {
+      const l = state.layers.find(x => x.id === state.editingLayerId);
+      if (l && l.type === 'arrow') {
+        l.arrowStyle = st;
         renderFrameAtTime(state.currentTime);
       }
     }

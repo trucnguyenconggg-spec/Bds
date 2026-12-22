@@ -613,3 +613,25 @@ button { font-family: inherit; cursor: pointer; }
     font-size: 11px;
   }
 }
+
+/* v3.8 Inline Road Width & Arrow Style controls */
+.road-width-inline {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(79, 209, 232, 0.08);
+  border: 1px solid rgba(79, 209, 232, 0.28);
+  border-radius: 8px; padding: 5px 8px;
+  font-size: 11px; color: #7dd3fc; font-weight: 700;
+}
+.arrow-style-inline {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: rgba(94, 181, 247, 0.08);
+  border: 1px solid rgba(94, 181, 247, 0.28);
+  border-radius: 8px; padding: 5px 8px;
+  font-size: 11px; color: #93c5fd; font-weight: 700;
+}
+.arrow-style-inline select {
+  width: auto;
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 11px;
+}
