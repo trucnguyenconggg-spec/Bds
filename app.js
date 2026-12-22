@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BĐS MAP STUDIO v3.8 — Multi-Scenario Real Estate Video Studio
+   BĐS MAP STUDIO v3.9 — Multi-Scenario Real Estate Video Studio
    - Per-Layer Real Photo PiP Pop-up (e.g. Chợ, Trường, Bãi biển -> shows card if uploaded, skips cleanly if none!)
    - Multi-Layer Spotlight Groups (group A/B/C -> 2-3 major roads/POIs light up simultaneously & camera auto-frames bbox!)
    - Adjustable Radar Radius Slider (8% - 48% realtime preview + JSON "radius" support)
@@ -131,6 +131,10 @@ const state = {
   spotlightEnabled: true,
   hudEnabled: false,
   focusCalloutOnly: true,
+
+  // Global Typography
+  fontFamily: 'Be Vietnam Pro',
+  defaultTextColor: '#ffffff',
 
   // Brand Watermark
   wmEnabled: false,
@@ -297,6 +301,7 @@ const easeOutBack = t => {
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const canvasFont = (weight, size) => `${weight} ${size}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -344,7 +349,7 @@ function loadImageFile(file) {
    ========================================================================== */
 function buildAiPromptForScenario() {
   return `Hãy đóng vai chuyên gia kịch bản Reels/TikTok bất động sản đất nền thực chiến.
-Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.8:
+Từ thông tin lô đất tôi cung cấp bên dưới, trả về DUY NHẤT 1 khối JSON hợp lệ (không thêm chữ giải thích ngoài JSON) theo đúng cấu trúc BĐS Map Studio v3.9:
 
 {
   "hook": {
@@ -681,11 +686,17 @@ function openLayerModal(draftOrLayer, isEdit = false) {
     radGrp.classList.add('hidden');
   }
 
-  if (draftOrLayer.type === 'road') {
+  const txtColInp = document.getElementById('modalTextColorInput');
+  if (txtColInp) txtColInp.value = draftOrLayer.textColor || state.defaultTextColor || '#ffffff';
+
+  if (draftOrLayer.type === 'road' || draftOrLayer.type === 'arrow') {
     roadWGrp.classList.remove('hidden');
-    const rw = clamp(parseFloat(draftOrLayer.size) || 14, 6, 34);
+    const defW = draftOrLayer.type === 'arrow' ? 12 : 14;
+    const rw = clamp(parseFloat(draftOrLayer.size) || defW, 6, 34);
     roadWRng.value = rw;
     roadWVal.textContent = Math.round(rw) + 'px';
+    const rwLbl = document.getElementById('modalRoadWidthLabel');
+    if (rwLbl) rwLbl.textContent = draftOrLayer.type === 'arrow' ? '➡️ Độ dày mũi tên' : '🛣️ Độ rộng nét đường';
   } else {
     roadWGrp.classList.add('hidden');
   }
@@ -716,6 +727,7 @@ function saveLayerModal() {
   const lbl = document.getElementById('modalLabelInput').value.trim();
   const sub = document.getElementById('modalSubInput').value.trim();
   const color = document.getElementById('modalColorInput').value;
+  const textColor = (document.getElementById('modalTextColorInput') && document.getElementById('modalTextColorInput').value) || state.defaultTextColor || '#ffffff';
   const zoom = parseFloat(document.getElementById('modalZoomSelect').value) || 1.3;
   const camMode = document.getElementById('modalCamModeSelect').value || 'zoom_in';
   const group = document.getElementById('modalGroupSelect').value;
@@ -731,6 +743,7 @@ function saveLayerModal() {
       l.label = lbl || l.label;
       l.sub = sub;
       l.color = color;
+      l.textColor = textColor;
       l.cameraZoom = zoom;
       l.camMode = camMode;
       l.group = group;
@@ -740,7 +753,7 @@ function saveLayerModal() {
       l.photoName = state.modalTempPhotoName;
       if (l.type === 'poi') l.icon = state.modalSelectedEmoji;
       if (l.type === 'radar') l.radius = radius;
-      if (l.type === 'road') l.size = roadWidth;
+      if (l.type === 'road' || l.type === 'arrow') l.size = roadWidth;
       if (l.type === 'arrow') l.arrowStyle = arrowStyle;
 
       // Sync group startTime if assigned to existing group
@@ -772,7 +785,8 @@ function saveLayerModal() {
       startTime: peer ? peer.startTime : undefined,
       icon: d.type === 'poi' ? state.modalSelectedEmoji : undefined,
       radius: d.type === 'radar' ? radius : undefined,
-      size: d.type === 'road' ? roadWidth : d.size,
+      textColor,
+      size: (d.type === 'road' || d.type === 'arrow') ? roadWidth : d.size,
       arrowStyle: d.type === 'arrow' ? arrowStyle : undefined
     });
   }
@@ -1042,12 +1056,12 @@ function drawEmptyPlaceholder() {
   for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
   ctx.fillStyle = '#e5b85b';
-  ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
+  ctx.font = `900 44px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.textAlign = 'center';
-  ctx.fillText('BĐS MAP STUDIO v3.8', W / 2, H * 0.43);
+  ctx.fillText('BĐS MAP STUDIO v3.9', W / 2, H * 0.43);
 
   ctx.fillStyle = '#94a3b8';
-  ctx.font = '600 28px "Be Vietnam Pro", sans-serif';
+  ctx.font = `600 28px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.fillText('Bước 1: Nạp Google Earth & Giọng đọc ở Tab 1', W / 2, H * 0.49);
   ctx.fillText('Bước 2: Chọn kịch bản hoặc chấm điểm ở Tab 2', W / 2, H * 0.53);
 }
@@ -1108,7 +1122,7 @@ function renderBrandWatermark() {
   if (!state.wmEnabled || !state.wmText || !state.wmText.trim()) return;
   const txt = state.wmText.trim();
   ctx.save();
-  ctx.font = '800 22px "Be Vietnam Pro", sans-serif';
+  ctx.font = `800 22px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   const tw = ctx.measureText(txt).width;
   const bw = Math.min(W - 180, tw + 38);
   const bh = 46;
@@ -1134,8 +1148,8 @@ function renderBrandWatermark() {
   ctx.restore();
 }
 
-function queueScreenCallout(mapX, mapY, title, sub, accentColor, isActive = true, elapsed = 99, layerId = null, exitAlpha = 1.0) {
-  state._screenCallouts.push({ mapX, mapY, title, sub, accentColor, isActive, elapsed, layerId, exitAlpha });
+function queueScreenCallout(mapX, mapY, title, sub, accentColor, isActive = true, elapsed = 99, layerId = null, exitAlpha = 1.0, textColor = null) {
+  state._screenCallouts.push({ mapX, mapY, title, sub, accentColor, isActive, elapsed, layerId, exitAlpha, textColor });
 }
 
 function queueFloatingPin(mapX, mapY, icon, color, isActive, elapsed, t, layerId) {
@@ -1219,11 +1233,11 @@ function renderFloatingPins(cam) {
 function measureCalloutDims(title, sub, isActive) {
   const fs = isActive ? 26 : 21;
   ctx.save();
-  ctx.font = `800 ${fs}px "Be Vietnam Pro", sans-serif`;
+  ctx.font = `800 ${fs}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   const w1 = ctx.measureText(title || '').width;
   let w2 = 0;
   if (sub) {
-    ctx.font = `600 ${Math.round(fs * 0.72)}px "Be Vietnam Pro", sans-serif`;
+    ctx.font = `600 ${Math.round(fs * 0.72)}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     w2 = ctx.measureText(sub).width;
   }
   ctx.restore();
@@ -1304,13 +1318,14 @@ function renderScreenCallouts(cam) {
     const dim = hasFocusEdit ? (c.isSel ? 1.0 : 0.25) : 1.0;
     const finalAlpha = appear * dim * (c.exitFade ?? 1.0);
     if (finalAlpha > 0.02) {
-      drawCalloutBox(c.ax, c.ay, c.bx, c.by, c.bw, c.bh, c.fs, c.item.title, c.showSub, c.item.accentColor, c.item.isActive || c.isSel, finalAlpha, c.isSel);
+      const txtCol = (c.l && c.l.textColor) || c.item.textColor || state.defaultTextColor || '#ffffff';
+      drawCalloutBox(c.ax, c.ay, c.bx, c.by, c.bw, c.bh, c.fs, c.item.title, c.showSub, c.item.accentColor, c.item.isActive || c.isSel, finalAlpha, c.isSel, txtCol);
       state._renderedCalloutBoxes.push({ layerId: c.item.layerId, x: c.bx, y: c.by, w: c.bw, h: c.bh, ax: c.ax, ay: c.ay });
     }
   });
 }
 
-function drawCalloutBox(ax, ay, bx, by, bw, bh, fs, title, sub, accentColor, isActive, alpha, isSelectedEdit) {
+function drawCalloutBox(ax, ay, bx, by, bw, bh, fs, title, sub, accentColor, isActive, alpha, isSelectedEdit, textColor = '#ffffff') {
   ctx.save();
   ctx.globalAlpha = alpha;
 
@@ -1355,14 +1370,14 @@ function drawCalloutBox(ax, ay, bx, by, bw, bh, fs, title, sub, accentColor, isA
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = `800 ${fs}px "Be Vietnam Pro", sans-serif`;
-  ctx.fillStyle = '#ffffff';
+  ctx.font = `800 ${fs}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
+  ctx.fillStyle = textColor || state.defaultTextColor || '#ffffff';
   const textX = bx + 20;
   const mainY = sub ? (by + bh * 0.36) : (by + bh / 2 + 1);
   ctx.fillText(title, textX, mainY, bw - 30);
 
   if (sub) {
-    ctx.font = `600 ${Math.round(fs * 0.72)}px "Be Vietnam Pro", sans-serif`;
+    ctx.font = `600 ${Math.round(fs * 0.72)}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     ctx.fillStyle = accentColor || '#f0c76e';
     ctx.fillText(sub, textX, by + bh * 0.72, bw - 30);
   }
@@ -1700,7 +1715,7 @@ function renderLayer(l, t, activeUnit, targetCtx = ctx) {
       targetCtx.restore();
     }
 
-    const headLen = isActive ? 36 : 26;
+    const headLen = clamp(baseW * 2.55, 22, 68);
     targetCtx.fillStyle = '#ffffff';
     targetCtx.strokeStyle = l.color;
     targetCtx.lineWidth = 4;
@@ -1804,19 +1819,19 @@ function renderActivePipPhotos(activeUnit, t, cam) {
   ctx.fillStyle = 'rgba(9, 14, 26, 0.82)';
   ctx.fill();
   ctx.fillStyle = '#2dd4a0';
-  ctx.font = '800 15px "Be Vietnam Pro", sans-serif';
+  ctx.font = `800 15px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('● ẢNH THỰC TẾ', px + 18 + tagW / 2, py + 18 + tagH / 2 + 1);
 
   // Caption footer
   ctx.textAlign = 'left';
-  ctx.font = '800 22px "Be Vietnam Pro", sans-serif';
+  ctx.font = `800 22px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.fillStyle = '#ffffff';
   const titleTxt = (l.icon ? l.icon + ' ' : '') + (l.label || 'Hình thực tế');
   ctx.fillText(titleTxt, px + 20, py + imgH + (l.sub ? 22 : 34), cardW - 40);
   if (l.sub) {
-    ctx.font = '600 17px "Be Vietnam Pro", sans-serif';
+    ctx.font = `600 17px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     ctx.fillStyle = l.color || '#f0c76e';
     ctx.fillText(l.sub, px + 20, py + imgH + 46, cardW - 40);
   }
@@ -1864,7 +1879,7 @@ function renderHookOverlay(t) {
     ctx.fill();
 
     // Big title
-    ctx.font = '900 58px "Be Vietnam Pro", sans-serif';
+    ctx.font = `900 58px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
     ctx.shadowBlur = 28;
     ctx.fillStyle = '#ffffff';
@@ -1872,7 +1887,7 @@ function renderHookOverlay(t) {
     ctx.shadowBlur = 0;
 
     if (state.hookSub) {
-      ctx.font = '800 28px "Be Vietnam Pro", sans-serif';
+      ctx.font = `800 28px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
       const tw = Math.min(W - 140, ctx.measureText(state.hookSub).width + 52);
       drawRoundedRect(ctx, W / 2 - tw / 2, H * 0.212, tw, 56, 28);
       ctx.fillStyle = col;
@@ -1885,7 +1900,7 @@ function renderHookOverlay(t) {
     ctx.translate(0, slide);
     // Upper dark badge
     if (state.hookSub) {
-      ctx.font = '800 26px "Be Vietnam Pro", sans-serif';
+      ctx.font = `800 26px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
       const sw = Math.min(W - 120, ctx.measureText(state.hookSub).width + 54);
       drawRoundedRect(ctx, W / 2 - sw / 2, H * 0.115, sw, 56, 16);
       ctx.fillStyle = 'rgba(10, 14, 24, 0.92)';
@@ -1897,7 +1912,7 @@ function renderHookOverlay(t) {
       ctx.fillText(state.hookSub.toUpperCase(), W / 2, H * 0.115 + 29, sw - 28);
     }
     // Lower contrasting highlight block
-    ctx.font = '900 44px "Be Vietnam Pro", sans-serif';
+    ctx.font = `900 44px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     const mw = Math.min(W - 96, ctx.measureText(state.hookTitle).width + 64);
     drawRoundedRect(ctx, W / 2 - mw / 2, H * 0.168, mw, 86, 20);
     ctx.fillStyle = col;
@@ -1920,17 +1935,17 @@ function renderHookOverlay(t) {
     ctx.strokeStyle = col;
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.font = '900 38px "Be Vietnam Pro", sans-serif';
+    ctx.font = `900 38px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(state.hookTitle, W / 2, state.hookSub ? (my + 48) : (my + mh / 2), mw - 44);
     if (state.hookSub) {
-      ctx.font = '700 24px "Be Vietnam Pro", sans-serif';
+      ctx.font = `700 24px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
       ctx.fillStyle = col;
       ctx.fillText(state.hookSub, W / 2, my + 90, mw - 44);
     }
   } else {
     // clean: tiny pill at top so Google Earth footage breathes 100%
-    ctx.font = '800 26px "Be Vietnam Pro", sans-serif';
+    ctx.font = `800 26px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     const txt = state.hookSub ? `${state.hookTitle} • ${state.hookSub}` : state.hookTitle;
     const tw = Math.min(W - 96, ctx.measureText(txt).width + 52);
     drawRoundedRect(ctx, W / 2 - tw / 2, H * 0.095, tw, 54, 27);
@@ -1977,7 +1992,7 @@ function renderFlycamHud(t, cam) {
   ctx.moveTo(0, 20); ctx.lineTo(6, 0); ctx.lineTo(-6, 0); ctx.closePath();
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
 
-  ctx.font = '800 13px "Be Vietnam Pro", sans-serif';
+  ctx.font = `800 13px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.fillText('N', 0, -23);
@@ -2013,7 +2028,7 @@ function drawShimmerCta(cx, cy, w, h, text, elapsed) {
   ctx.fillRect(x, y, w, h);
   ctx.restore();
 
-  ctx.font = '900 32px "Be Vietnam Pro", sans-serif';
+  ctx.font = `900 32px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.fillStyle = '#090d16';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -2074,7 +2089,7 @@ function renderCinematicFinale(t) {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 48px "Be Vietnam Pro", sans-serif';
+  ctx.font = `900 48px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.fillStyle = '#ffffff';
   ctx.shadowColor = 'rgba(0,0,0,0.75)';
   ctx.shadowBlur = 20;
@@ -2107,11 +2122,11 @@ function renderCinematicFinale(t) {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    ctx.font = '700 18px "Be Vietnam Pro", sans-serif';
+    ctx.font = `700 18px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(st.lbl, x + cardW / 2, cardsY + 46);
 
-    ctx.font = '900 35px "Be Vietnam Pro", sans-serif';
+    ctx.font = `900 35px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
     ctx.fillStyle = st.col;
     ctx.fillText(st.val || '—', x + cardW / 2, cardsY + 102, cardW - 28);
     ctx.restore();
@@ -2133,11 +2148,11 @@ function renderCinematicFinale(t) {
 function getBadgeBox(b) {
   const fs = b.fontSize || 32;
   ctx.save();
-  ctx.font = `900 ${fs}px "Be Vietnam Pro", sans-serif`;
+  ctx.font = `900 ${fs}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
   const w1 = ctx.measureText(b.text || '').width;
   let w2 = 0;
   if (b.sub) {
-    ctx.font = `700 ${Math.round(fs * 0.62)}px "Be Vietnam Pro", sans-serif`;
+    ctx.font = `700 ${Math.round(fs * 0.62)}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
     w2 = ctx.measureText(b.sub).width;
   }
   ctx.restore();
@@ -2190,13 +2205,13 @@ function renderBadges(t) {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 ${fs}px "Be Vietnam Pro", sans-serif`;
-    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 ${fs}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
+    ctx.fillStyle = b.textColor || state.defaultTextColor || '#ffffff';
     const mainY = b.sub ? (box.y + box.h * 0.37) : box.cy;
     ctx.fillText(b.text || '', box.cx, mainY, box.w - 36);
 
     if (b.sub) {
-      ctx.font = `700 ${Math.round(fs * 0.62)}px "Be Vietnam Pro", sans-serif`;
+      ctx.font = `700 ${Math.round(fs * 0.62)}px "${state.fontFamily || 'Be Vietnam Pro'}", sans-serif`;
       ctx.fillStyle = b.accent || '#f0c76e';
       ctx.fillText(b.sub, box.cx, box.y + box.h * 0.72, box.w - 36);
     }
@@ -2250,7 +2265,7 @@ function renderSafeZone() {
   ctx.setLineDash([12, 10]);
   ctx.strokeRect(24, H * 0.10, W - 48, H * 0.68);
   ctx.fillStyle = '#fca5a5';
-  ctx.font = '700 24px "Be Vietnam Pro", sans-serif';
+  ctx.font = `700 24px "${state.fontFamily || \'Be Vietnam Pro\'}", sans-serif`;
   ctx.textAlign = 'center';
   ctx.fillText('VÙNG CHE BỞI CAPTION & NÚT TIKTOK / REELS', W / 2, H * 0.89);
   ctx.restore();
@@ -2589,7 +2604,7 @@ function updateDrawBar() {
    ========================================================================== */
 
 /* ==========================================================================
-   v3.8 DYNAMIC SCENE STRIP (Auto-split by JSON steps & Voiceover timestamps)
+   v3.9 DYNAMIC SCENE STRIP (Auto-split by JSON steps & Voiceover timestamps)
    ========================================================================== */
 function renderSceneStrip() {
   const wrap = document.getElementById('sceneStripWrap');
@@ -2671,8 +2686,8 @@ function refreshLayerList() {
     const radiusRow = l.type === 'radar'
       ? `<div class="radius-inline"><span>Bán kính: <b data-rval="1">${Math.round((l.radius || 0.27) * 100)}%</b></span><input type="range" min="0.08" max="0.48" step="0.01" value="${l.radius || 0.27}" data-f="radius" style="flex:1" /></div>`
       : '';
-    const roadWidthRow = l.type === 'road'
-      ? `<div class="road-width-inline"><span>Độ rộng: <b data-rwval="1">${Math.round(l.size || 14)}px</b></span><input type="range" min="6" max="34" step="1" value="${l.size || 14}" data-f="size" style="flex:1" /></div>`
+    const roadWidthRow = (l.type === 'road' || l.type === 'arrow')
+      ? `<div class="road-width-inline"><span>${l.type === 'arrow' ? 'Cỡ mũi tên' : 'Độ rộng'}: <b data-rwval="1">${Math.round(l.size || (l.type === 'arrow' ? 12 : 14))}px</b></span><input type="range" min="6" max="34" step="1" value="${l.size || (l.type === 'arrow' ? 12 : 14)}" data-f="size" style="flex:1" /></div>`
       : '';
     const arrowStyleRow = l.type === 'arrow'
       ? `<div class="arrow-style-inline"><span>Kiểu mũi tên:</span><select data-f="arrowStyle"><option value="dashed" ${(l.arrowStyle || 'dashed') === 'dashed' ? 'selected' : ''}>Nét đứt</option><option value="curved" ${l.arrowStyle === 'curved' ? 'selected' : ''}>Cong nhẹ</option><option value="solid" ${l.arrowStyle === 'solid' ? 'selected' : ''}>Thẳng liền</option></select></div>`
@@ -2780,6 +2795,10 @@ function refreshBadgeList() {
         <div><label class="lbl">Hiện từ (s)</label><input type="number" step="0.2" min="0" value="${b.startTime ?? 0}" data-f="startTime" /></div>
         <div><label class="lbl">Ẩn lúc (s)</label><input type="number" step="0.2" min="0" value="${b.endTime ?? state.totalDuration}" data-f="endTime" /></div>
         <div><label class="lbl">Cỡ chữ</label><input type="number" min="18" max="64" value="${b.fontSize || 30}" data-f="fontSize" /></div>
+      </div>
+      <div class="badge-color-row">
+        <div><label class="lbl">Màu chữ chính</label><input type="color" value="${b.textColor || state.defaultTextColor || '#ffffff'}" data-f="textColor" /></div>
+        <div><label class="lbl">Màu viền / chữ phụ</label><input type="color" value="${b.accent || '#e5b85b'}" data-f="accent" /></div>
       </div>
     `;
     div.querySelector('[data-del]').onclick = () => {
@@ -3406,7 +3425,7 @@ async function exportMp41080p() {
 
     muxer.finalize();
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
-    const filename = `bds_map_v3.8_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
+    const filename = `bds_map_v3.9_1080p_${fps}fps_${Date.now().toString().slice(-4)}.mp4`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -3494,7 +3513,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('modalRoadWidthVal').textContent = Math.round(rw) + 'px';
     if (state.editingLayerId) {
       const l = state.layers.find(x => x.id === state.editingLayerId);
-      if (l && l.type === 'road') {
+      if (l && (l.type === 'road' || l.type === 'arrow')) {
         l.size = rw;
         renderFrameAtTime(state.currentTime);
       }
@@ -3844,6 +3863,21 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('sfxVolRange').oninput = e => { state.sfxVolume = parseFloat(e.target.value); };
   document.getElementById('bgmVolRange').oninput = e => { state.bgmVolume = parseFloat(e.target.value); };
   document.getElementById('btnTestSfx').onclick = testOrganicSfx;
+
+  // Global Font & Text Color controls
+  document.getElementById('globalFontSelect').onchange = e => {
+    state.fontFamily = e.target.value || 'Be Vietnam Pro';
+    document.body.style.fontFamily = `"${state.fontFamily}", 'Be Vietnam Pro', system-ui, sans-serif`;
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load(`800 32px "${state.fontFamily}"`).then(() => renderFrameAtTime(state.currentTime)).catch(() => {});
+    }
+    renderFrameAtTime(state.currentTime);
+    showToast(`🔤 Đã đổi font: ${state.fontFamily}`);
+  };
+  document.getElementById('globalTextColorInput').oninput = e => {
+    state.defaultTextColor = e.target.value || '#ffffff';
+    renderFrameAtTime(state.currentTime);
+  };
 
   // Hook controls
   document.getElementById('hookEnableCheck').onchange = e => { state.hookEnabled = e.target.checked; renderFrameAtTime(state.currentTime); };

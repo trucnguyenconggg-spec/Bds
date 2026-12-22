@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>BĐS Map Studio v3.8 — Bản Hoàn Thiện • Mờ Dần Mượt • Spotlight • Màu Điện Ảnh</title>
+  <title>BĐS Map Studio v3.9 — Bản Hoàn Thiện • Mờ Dần Mượt • Spotlight • Màu Điện Ảnh</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&family=Montserrat:wght@600;700;800;900&family=Oswald:wght@600;700&family=Playfair+Display:wght@700;800;900&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js" defer></script>
 </head>
@@ -15,7 +15,7 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1>BĐS Map Studio <span class="ver">v3.8</span></h1>
+        <h1>BĐS Map Studio <span class="ver">v3.9</span></h1>
         <p>Nghiêng 3D • Kéo Callout • Đếm Km • MP4 1080p</p>
       </div>
     </div>
@@ -281,6 +281,27 @@
 
       <!-- TAB 4: HOOK LAYOUTS, FLEXIBLE FINALE, BADGES & MP4 EXPORT -->
       <div class="tab-pane" id="tabExport">
+        <!-- GLOBAL FONT & TEXT COLOR -->
+        <div class="card">
+          <h3>🔤 Font Chữ & Màu Chữ Toàn Video</h3>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Chọn Font chữ (hỗ trợ tiếng Việt)</label>
+              <select id="globalFontSelect">
+                <option value="Be Vietnam Pro" selected>Be Vietnam Pro (Hiện đại)</option>
+                <option value="Montserrat">Montserrat (Sang trọng, đậm)</option>
+                <option value="Oswald">Oswald (Gọn, kiểu Reels/Tin tức)</option>
+                <option value="Playfair Display">Playfair Display (Biệt thự, nghỉ dưỡng)</option>
+                <option value="Quicksand">Quicksand (Mềm mại, thân thiện)</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Màu chữ chính mặc định</label>
+              <input type="color" id="globalTextColorInput" value="#ffffff" />
+            </div>
+          </div>
+        </div>
+
         <!-- HOOK LAYOUT PICKER -->
         <div class="card hook-card">
           <div class="row-between">
@@ -468,14 +489,14 @@
         <input type="range" id="modalRadiusRange" min="0.08" max="0.48" step="0.01" value="0.27" />
       </div>
 
-      <!-- ROAD WIDTH SLIDER (Visible only for road layers) -->
+      <!-- WIDTH SLIDER (Visible for BOTH road & arrow layers) -->
       <div id="modalRoadWidthGroup" class="sub-box mt-8 hidden">
         <div class="row-between">
-          <label class="lbl" style="margin:0">🛣️ Độ rộng nét đường</label>
+          <label class="lbl" style="margin:0" id="modalRoadWidthLabel">🛣️ Độ rộng nét đường / mũi tên</label>
           <span id="modalRoadWidthVal" class="badge-val">14px</span>
         </div>
         <input type="range" id="modalRoadWidthRange" min="6" max="34" step="1" value="14" />
-        <div class="hint" style="margin-top:4px;font-size:10.5px">Gợi ý: Đường nhỏ 8–11px • Đường lớn 16–28px</div>
+        <div class="hint" style="margin-top:4px;font-size:10.5px">Gợi ý: Nét nhỏ 8–11px • Trục lớn / mũi tên nổi 16–28px</div>
       </div>
 
       <!-- ARROW STYLE SELECTOR (Visible only for arrow layers) -->
@@ -509,10 +530,14 @@
         </div>
       </div>
 
-      <div class="grid-2 mt-8">
+      <div class="grid-3 mt-8">
         <div>
-          <label class="lbl">Màu Spotlight</label>
-          <input type="color" id="modalColorInput" value="#00e5ff" />
+          <label class="lbl">Màu nét / viền</label>
+          <input type="color" id="modalColorInput" value="#4fd1e8" />
+        </div>
+        <div>
+          <label class="lbl">Màu chữ chính</label>
+          <input type="color" id="modalTextColorInput" value="#ffffff" />
         </div>
         <div>
           <label class="lbl">Nhóm sáng</label>

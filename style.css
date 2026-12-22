@@ -635,3 +635,13 @@ button { font-family: inherit; cursor: pointer; }
   padding: 4px 6px;
   font-size: 11px;
 }
+
+/* v3.9 Badge color row */
+.badge-color-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.badge-color-row input[type="color"] {
+  height: 28px;
+}
