@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BĐS Map Studio v3.9 — Bản Hoàn Thiện • Mờ Dần Mượt • Spotlight • Màu Điện Ảnh</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800;900&family=Montserrat:wght@600;700;800;900&family=Oswald:wght@600;700&family=Playfair+Display:wght@700;800;900&family=Quicksand:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>BĐS Map Studio <span class="ver">v3.9</span></h1>
+        <p>Nghiêng 3D • Kéo Callout • Đếm Km • MP4 1080p</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnSafeZone" class="btn-chip" title="Bật/Tắt khung an toàn TikTok & Reels">📱 Safe</button>
+      <button id="btnHudToggle" class="btn-chip" title="Bật/Tắt La bàn & Thanh tiến trình Flycam">🧭 HUD</button>
+      <button id="btnPreviewMode" class="btn-chip active" title="Bật/Tắt Spotlight tối nền">✨ Spot</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- STAGE 9:16 -->
+    <section class="stage-col">
+      <div class="stage-wrap">
+        <div class="stage-frame" id="stageFrame">
+          <canvas id="stageCanvas" width="1080" height="1920"></canvas>
+          <div id="drawHint" class="draw-hint hidden">Chạm lên bản đồ để vẽ...</div>
+          <div id="exportOverlay" class="export-overlay hidden">
+            <div class="export-card">
+              <div class="spinner"></div>
+              <div id="exportProgressText">Đang chuẩn bị xuất MP4 1080p...</div>
+              <div class="progress-bar"><div id="exportProgressFill"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GUIDED JSON QUEUE BANNER -->
+      <div id="queueBanner" class="queue-banner hidden">
+        <div class="queue-info">
+          <span id="queueStepBadge" class="queue-badge">Bước 1/5</span>
+          <span id="queueStepText">Chạm lên bản đồ để vẽ...</span>
+        </div>
+        <div class="queue-btns">
+          <button id="btnSkipQueueStep" class="btn-ghost btn-xs">⏭ Bỏ qua</button>
+          <button id="btnExitQueue" class="btn-danger btn-xs">✕ Thoát</button>
+        </div>
+      </div>
+
+      <!-- PLAYBACK BAR -->
+      <div class="transport-bar">
+        <button id="btnPlayPause" class="btn-primary btn-sm">▶ Phát</button>
+        <input id="seekBar" type="range" min="0" max="20" step="0.05" value="0" />
+        <span id="timeDisplay" class="time-pill">0.0s / 20.0s</span>
+      </div>
+
+      <!-- SCENE STRIP (Tự chia cảnh theo JSON & Mốc Thoại AI) -->
+      <div id="sceneStripWrap" class="scene-strip-wrap hidden">
+        <div id="sceneStrip" class="scene-strip"></div>
+      </div>
+
+      <!-- QUICK UNDO / REPLAY BAR -->
+      <div class="quick-action-bar">
+        <button id="btnUndoLayer" class="btn-ghost btn-xs" title="Xóa nhanh lớp/điểm vừa thêm nhầm">↩ Hoàn tác lớp</button>
+        <button id="btnReplaySegment" class="btn-ghost btn-xs" title="Phát lại nhịp camera của điểm đang chọn hoặc hiện tại">🔁 Replay nhịp</button>
+        <button id="btnQuickEditSelected" class="btn-ghost btn-xs hidden" title="Mở hộp thoại sửa điểm đang chọn">✏️ Sửa điểm</button>
+        <button id="btnResetCallouts" class="btn-ghost btn-xs hidden" title="Đưa tất cả thẻ chữ về vị trí mặc định">↺ Xếp lại chữ</button>
+      </div>
+
+      <!-- QUICK TOOL STRIP -->
+      <div class="tool-strip" id="toolStrip">
+        <button class="tool-btn active" data-tool="select">🖐 Kéo chữ</button>
+        <button class="tool-btn" data-tool="plot">📐 Lô đất</button>
+        <button class="tool-btn" data-tool="road">🛣️ Đường</button>
+        <button class="tool-btn" data-tool="poi">📍 Tiện ích</button>
+        <button class="tool-btn" data-tool="radar">📡 Radar</button>
+        <button class="tool-btn" data-tool="arrow">➡️ Mũi tên</button>
+      </div>
+
+      <div id="activeDrawActions" class="draw-actions hidden">
+        <span id="drawStatusText">Đang vẽ...</span>
+        <div class="draw-action-btns">
+          <button id="btnFinishDraw" class="btn-accent btn-xs">✔ Xong nét</button>
+          <button id="btnUndoPoint" class="btn-ghost btn-xs">↩ Lùi</button>
+          <button id="btnCancelDraw" class="btn-danger btn-xs">✕ Hủy</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTROLS PANEL -->
+    <section class="panel-col">
+      <nav class="tabs" id="mainTabs">
+        <button class="tab-btn active" data-tab="tabMap">1. Nền & Thoại</button>
+        <button class="tab-btn" data-tab="tabDraw">2. Kịch bản</button>
+        <button class="tab-btn" data-tab="tabSync">3. AI Khớp</button>
+        <button class="tab-btn" data-tab="tabExport">4. Hook & Xuất</button>
+      </nav>
+
+      <!-- TAB 1: MAP, GOOGLE EARTH & VOICEOVER -->
+      <div class="tab-pane active" id="tabMap">
+        <div class="card">
+          <h3>🎬 1. Nạp Video Google Earth (hoặc Ảnh Vệ Tinh)</h3>
+          <p class="hint">Quay Google Earth (chế độ Clean) 2–6 giây. Web chạy đoạn bay rồi <b>tự khóa khung cuối làm bản đồ nền</b> để nét vẽ bám chặt trên mặt đường.</p>
+          <div class="grid-2 mt-8">
+            <label class="file-drop" style="margin-top:0;padding:10px 6px;font-size:12px">
+              <input type="file" id="inputEarthVideo" accept="video/*" />
+              <span id="earthVideoLabel">🎬 Video Google Earth</span>
+            </label>
+            <label class="file-drop" style="margin-top:0;padding:10px 6px;font-size:12px;border-color:rgba(0,229,255,0.45);color:var(--accent2);background:rgba(0,229,255,0.05)">
+              <input type="file" id="inputMapImage" accept="image/*" />
+              <span id="mapImageLabel">🛰️ Ảnh vệ tinh tĩnh</span>
+            </label>
+          </div>
+
+          <div id="earthVideoControls" class="sub-box hidden">
+            <div class="row-between">
+              <label>Cắt đoạn bay Intro (giây):</label>
+              <span id="earthDurVal" class="badge-val">3.0s</span>
+            </div>
+            <input type="range" id="earthIntroDur" min="0.5" max="10" step="0.1" value="3.0" />
+            <div class="row-between mt-8">
+              <button id="btnCaptureFreeze" class="btn-accent btn-xs">📸 Khóa khung tại giây này</button>
+              <button id="btnClearEarth" class="btn-danger btn-xs">✕ Bỏ video</button>
+            </div>
+          </div>
+
+          <div id="mapImgActions" class="row-between mt-8 hidden">
+            <span class="hint" id="mapImgNameHint">Đang dùng ảnh vệ tinh tĩnh</span>
+            <button id="btnClearMapImage" class="btn-danger btn-xs">✕ Bỏ ảnh</button>
+          </div>
+
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Độ tối nền Spotlight (<span id="spotDimVal">58%</span>)</label>
+              <input type="range" id="spotlightDimRange" min="0.1" max="0.80" step="0.02" value="0.58" />
+            </div>
+            <div>
+              <label class="lbl">Góc nghiêng 3D Flycam (<span id="tiltVal">22°</span>)</label>
+              <input type="range" id="mapTiltRange" min="0" max="38" step="1" value="22" />
+            </div>
+          </div>
+          <div class="grid-2 mt-8" style="align-items:center">
+            <div>
+              <label class="lbl">Độ nét / Tương phản</label>
+              <input type="range" id="mapContrastRange" min="0.9" max="1.35" step="0.02" value="1.10" />
+            </div>
+            <label class="checkbox-row" style="margin-top:12px">
+              <input type="checkbox" id="focusCalloutOnlyCheck" checked /> Gọn chữ (ưu tiên thẻ đang nói)
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>🎙️ 2. Nạp Giọng Đọc Trước (Khuyên dùng)</h3>
+          <p class="hint">Nạp file MP3/WAV ở bước này để web <b>tự khóa đúng tổng thời lượng video</b> trước khi vẽ và hẹn giờ Hook / Thẻ chữ / Chốt cuối.</p>
+          <label class="file-drop">
+            <input type="file" id="inputAudioFile" accept="audio/*,.mp3,.m4a,.wav,.aac,.mp4" />
+            <span id="audioFileLabel">🎵 Chọn file giọng đọc (.mp3 / .wav / .m4a)</span>
+          </label>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Tốc độ đọc (chỉnh trước khi AI khớp)</label>
+              <select id="audioSpeedSelect">
+                <option value="1.0" selected>1.0x (Chuẩn)</option>
+                <option value="1.05">1.05x (Nhanh nhẹ)</option>
+                <option value="1.08">1.08x (Nhịp Reels)</option>
+                <option value="1.15">1.15x (Nhanh)</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Tổng thời lượng (giây)</label>
+              <input type="number" id="totalDurationInput" min="5" max="120" step="0.5" value="20" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SCENARIO PRESETS, JSON LOADER & LAYERS WITH PER-STEP PHOTO PiP / RADAR RADIUS / GROUPS -->
+      <div class="tab-pane" id="tabDraw">
+        <div class="card json-card">
+          <div class="row-between">
+            <h3>⚡ Kịch Bản JSON (Đa Mẫu & AI Prompt)</h3>
+            <button id="btnClearJson" class="btn-ghost btn-xs">🧹 Xóa ô</button>
+          </div>
+          <div class="grid-2 mt-8">
+            <select id="presetSelect">
+              <option value="coastal">🏖️ Mẫu: Đất nền ven biển (có Chợ/Trường)</option>
+              <option value="roads_group">🛣️ Mẫu: 2–3 trục đường lớn (Sáng cùng lúc)</option>
+              <option value="kcn">🏭 Mẫu: Gần KCN • Radar rộng tùy chỉnh</option>
+              <option value="quick15">⚡ Mẫu: Review nhanh 15–20s (Hook Clean)</option>
+            </select>
+            <div class="grid-2" style="gap:5px">
+              <button id="btnLoadPresetJson" class="btn-ghost btn-xs">📋 Điền mẫu</button>
+              <button id="btnCopyAiPrompt" class="btn-accent btn-xs">✨ Prompt AI</button>
+            </div>
+          </div>
+          <textarea id="jsonScriptInput" rows="5" placeholder='Dán JSON kịch bản (gồm hook, badges, steps, finale)...'></textarea>
+          <div class="grid-2 mt-8">
+            <button id="btnApplyJson" class="btn-primary btn-sm">⚡ Nạp JSON & Chấm điểm</button>
+            <button id="btnCopyVoiceText" class="btn-ghost btn-sm">🗣️ Copy lời thoại sạch</button>
+          </div>
+          <div id="jsonStatus" class="hint mt-8"></div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h3>📚 Điểm & nét đã vẽ (<span id="layerCount">0</span>)</h3>
+            <button id="btnClearLayers" class="btn-danger btn-xs">Xóa hết</button>
+          </div>
+          <p class="hint">
+            • Bấm <b>📸 Ảnh</b> ở từng điểm (VD: Chợ, Trường, Biển) để gắn <b>ảnh thực tế nhỏ bật lên</b> khi thoại nhắc tới (không có thì bỏ qua).<br/>
+            • Chọn cùng <b>Nhóm sáng (A/B/C)</b> nếu muốn 2–3 trục đường lớn bừng sáng đồng thời!
+          </p>
+          <div id="layerList" class="layer-list"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: GEMINI 3.5 AI AUDIO SYNC + ORGANIC SFX + BGM -->
+      <div class="tab-pane" id="tabSync">
+        <div class="card ai-card">
+          <h3>🤖 AI Nghe Giọng & Khớp Camera Tự Động</h3>
+          <p class="hint">AI nghe file giọng đọc, tự bắt mốc giây khớp từng điểm (kể cả tiện ích thêm sau cùng), giữ đồng bộ các lớp chung <b>Nhóm sáng</b> và tự nhận biết giây mở cảnh Chốt Cuối.</p>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Gemini API Key (tự lưu trên máy)</label>
+              <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
+            </div>
+            <div>
+              <label class="lbl">Model Gemini (tự chuyển nếu 404)</label>
+              <select id="geminiModelSelect">
+                <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Tiết kiệm lượt)</option>
+                <option value="gemini-3.5-flash">gemini-3.5-flash (Chuẩn mới)</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash (Key cũ)</option>
+              </select>
+            </div>
+          </div>
+          <button id="btnAiAudioSync" class="btn-ai mt-8">🤖 AI NGHE GIỌNG & KHỚP TOÀN BỘ VIDEO</button>
+          <div id="aiSyncStatus" class="hint mt-8"></div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h3>🔊 Âm thanh Điện Ảnh (SFX) & Nhạc nền</h3>
+            <button id="btnTestSfx" class="btn-ghost btn-xs">🔊 Nghe thử</button>
+          </div>
+          <label class="checkbox-row mt-8"><input type="checkbox" id="sfxEnableCheck" checked /> Bật SFX hữu cơ (Whoosh gió, Sub-Bass, Chime vang)</label>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Âm lượng SFX</label>
+              <input type="range" id="sfxVolRange" min="0" max="1.2" step="0.05" value="0.65" />
+            </div>
+            <div>
+              <label class="lbl">Âm lượng Nhạc nền (BGM)</label>
+              <input type="range" id="bgmVolRange" min="0" max="0.5" step="0.02" value="0.14" />
+            </div>
+          </div>
+          <label class="file-drop mt-8" style="padding:8px;font-size:11.5px;border-color:rgba(0,229,255,0.4);color:var(--accent2);background:rgba(0,229,255,0.05)">
+            <input type="file" id="inputBgmFile" accept="audio/*" />
+            <span id="bgmFileLabel">🎶 (Tùy chọn) Thêm nhạc nền không lời (.mp3)</span>
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>⚡ Hoặc Bấm Nhịp Thủ Công</h3>
+          <div class="sync-controls">
+            <button id="btnStartTapSync" class="btn-ghost">▶ Nghe & Tự bấm nhịp bằng tay</button>
+            <button id="btnTapMark" class="btn-tap hidden">⚡ HIỆN BƯỚC TIẾP THEO (<span id="tapNextName">...</span>)</button>
+            <button id="btnAutoDistribute" class="btn-ghost btn-sm">⏱ Chia đều tạm thời</button>
+          </div>
+          <div id="syncStatus" class="hint mt-8"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: HOOK LAYOUTS, FLEXIBLE FINALE, BADGES & MP4 EXPORT -->
+      <div class="tab-pane" id="tabExport">
+        <!-- GLOBAL FONT & TEXT COLOR -->
+        <div class="card">
+          <h3>🔤 Font Chữ & Màu Chữ Toàn Video</h3>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Chọn Font chữ (hỗ trợ tiếng Việt)</label>
+              <select id="globalFontSelect">
+                <option value="Be Vietnam Pro" selected>Be Vietnam Pro (Hiện đại)</option>
+                <option value="Montserrat">Montserrat (Sang trọng, đậm)</option>
+                <option value="Oswald">Oswald (Gọn, kiểu Reels/Tin tức)</option>
+                <option value="Playfair Display">Playfair Display (Biệt thự, nghỉ dưỡng)</option>
+                <option value="Quicksand">Quicksand (Mềm mại, thân thiện)</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Màu chữ chính mặc định</label>
+              <input type="color" id="globalTextColorInput" value="#ffffff" />
+            </div>
+          </div>
+        </div>
+
+        <!-- HOOK LAYOUT PICKER -->
+        <div class="card hook-card">
+          <div class="row-between">
+            <h3>🎣 Mở Đầu (Hook) Đa Kiểu</h3>
+            <label class="checkbox-row"><input type="checkbox" id="hookEnableCheck" checked /> Bật Hook</label>
+          </div>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Kiểu hiển thị Hook</label>
+              <select id="hookStyleSelect">
+                <option value="impact" selected>🔥 Big Impact (Chữ lớn thu hút)</option>
+                <option value="split">⚡ Split Badge (Thẻ đôi đối lập)</option>
+                <option value="minimal">✨ Minimal (Thẻ kính gọn gàng)</option>
+                <option value="clean">🎬 Clean (Chỉ 1 dòng tag nhỏ)</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Ẩn sau (giây đầu)</label>
+              <input type="number" id="hookDurInput" min="1.2" max="8" step="0.2" value="3.2" />
+            </div>
+          </div>
+          <div class="mt-8">
+            <label class="lbl">Câu Hook chính (ngắn 4–8 từ)</label>
+            <input type="text" id="hookTitleInput" placeholder="VD: 1,2 TỶ CÓ ĐẤT SÁT BIỂN?" />
+          </div>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Tag phụ / Diện tích</label>
+              <input type="text" id="hookSubInput" placeholder="VD: 150m² • Full thổ cư" />
+            </div>
+            <div>
+              <label class="lbl">Màu nhấn Hook</label>
+              <input type="color" id="hookColorInput" value="#f59e0b" />
+            </div>
+          </div>
+        </div>
+
+        <!-- FLEXIBLE FINALE END-CARD -->
+        <div class="card finale-card">
+          <h3>🏆 Cảnh Chốt Cuối (Tùy Biến Linh Hoạt)</h3>
+          <div class="grid-2">
+            <div>
+              <label class="lbl">Chế độ kết video</label>
+              <select id="finaleModeSelect">
+                <option value="photo_card" selected>🏆 Thẻ Chốt + 3 ô thông số</option>
+                <option value="overview_cta">🗺️ Toàn cảnh bản đồ + CTA gọn</option>
+                <option value="none">🎬 Kết tự nhiên trên bản đồ</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Thời lượng kết (giây cuối)</label>
+              <input type="number" id="finaleDurInput" min="2" max="8" step="0.5" value="4.0" />
+            </div>
+          </div>
+          <p class="hint mt-8">Nếu nạp <b>ảnh đất thật/sổ đỏ</b>, thẻ chốt sẽ zoom chậm trên ảnh đó; nếu <b>không nạp ảnh</b>, video vẫn chạy bình thường trên nền bản đồ.</p>
+
+          <div id="finalePhotoWrap" class="mt-8">
+            <div class="row-between" style="gap:6px">
+              <label class="file-drop" style="flex:1;margin-top:0;padding:8px;font-size:11.5px">
+                <input type="file" id="inputFinalePhoto" accept="image/*" />
+                <span id="finalePhotoLabel">📸 (Tùy chọn) Ảnh đất thật / Sổ đỏ cuối</span>
+              </label>
+              <button id="btnClearFinalePhoto" class="btn-danger btn-xs hidden">✕</button>
+            </div>
+          </div>
+
+          <div id="finaleCardFields">
+            <div class="mt-8">
+              <label class="lbl">Tiêu đề chốt lớn</label>
+              <input type="text" id="finaleTitleInput" value="THÔNG TIN LÔ ĐẤT" />
+            </div>
+            <div class="grid-3 mt-8">
+              <div>
+                <label class="lbl">Diện tích</label>
+                <input type="text" id="finaleStat1" value="150m²" />
+              </div>
+              <div>
+                <label class="lbl">Pháp lý</label>
+                <input type="text" id="finaleStat2" value="Thổ cư" />
+              </div>
+              <div>
+                <label class="lbl">Mức giá</label>
+                <input type="text" id="finaleStat3" value="1,2 Tỷ" />
+              </div>
+            </div>
+          </div>
+
+          <div id="finaleCtaField" class="mt-8">
+            <label class="lbl">Nút kêu gọi hành động (CTA)</label>
+            <input type="text" id="finaleCtaInput" value='NHẮN "VỊ TRÍ" NHẬN SỔ & ĐỊNH VỊ' />
+          </div>
+        </div>
+
+        <!-- BADGES -->
+        <div class="card">
+          <div class="row-between">
+            <h3>🏷️ Thẻ chữ trên bản đồ (Kéo thả tự do)</h3>
+            <button id="btnAddBadge" class="btn-accent btn-xs">+ Thêm thẻ</button>
+          </div>
+          <div id="badgeList" class="badge-list"></div>
+        </div>
+
+        <!-- BRAND WATERMARK -->
+        <div class="card">
+          <div class="row-between">
+            <h3>🔖 Watermark Thương Hiệu</h3>
+            <label class="checkbox-row"><input type="checkbox" id="wmEnableCheck" /> Hiện</label>
+          </div>
+          <div class="grid-2 mt-8">
+            <div>
+              <label class="lbl">Tên kênh / SĐT Zalo</label>
+              <input type="text" id="wmTextInput" placeholder="VD: BĐS Phú Yên • 09xx" />
+            </div>
+            <div>
+              <label class="lbl">Vị trí góc</label>
+              <select id="wmPosSelect">
+                <option value="top-left" selected>Góc trên trái</option>
+                <option value="bottom-left">Góc dưới trái</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- EXPORT -->
+        <div class="card export-box">
+          <h3>🚀 Xuất Video MP4 1080×1920 (Chuẩn Social)</h3>
+          <div class="grid-2">
+            <div>
+              <label class="lbl">Khung hình (FPS)</label>
+              <select id="exportFpsSelect">
+                <option value="30" selected>30 FPS (Chuẩn Reels/TikTok)</option>
+                <option value="24">24 FPS (Nhẹ máy hơn)</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Chất lượng Bitrate</label>
+              <select id="exportBitrateSelect">
+                <option value="8000000" selected>Cao — 8 Mbps (Sắc nét)</option>
+                <option value="12000000">Siêu nét — 12 Mbps</option>
+                <option value="5000000">Nhẹ — 5 Mbps</option>
+              </select>
+            </div>
+          </div>
+          <button id="btnExportMp4" class="btn-export mt-12">⬇️ XUẤT VIDEO MP4 1080×1920</button>
+          <div id="exportStatus" class="export-status mt-8">Sẵn sàng xuất file MP4 H.264 + AAC (Fast-Start).</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- QUICK MODAL FOR NAMING / EDITING LAYER (WITH PHOTO PiP, RADAR RADIUS & HIGHLIGHT GROUP!) -->
+  <div id="layerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modalTitle">📍 Đặt tên điểm / nét vẽ</h3>
+      <div class="mt-8">
+        <label class="lbl">Tên hiển thị trên bản đồ</label>
+        <input type="text" id="modalLabelInput" placeholder="VD: Chợ An Hải, Trường Cấp 1, Quốc lộ 1A..." />
+      </div>
+      <div class="mt-8">
+        <label class="lbl">Ghi chú phụ (tùy chọn — VD: Cách 200m • Đường nhựa)</label>
+        <input type="text" id="modalSubInput" placeholder="VD: Cách 200m • Mở cửa cả ngày" />
+      </div>
+
+      <div id="modalIconGroup" class="mt-8">
+        <label class="lbl">Chọn biểu tượng</label>
+        <div class="emoji-grid" id="modalEmojiGrid">
+          <button type="button" class="emoji-btn" data-emoji="🏫">🏫</button>
+          <button type="button" class="emoji-btn" data-emoji="🏥">🏥</button>
+          <button type="button" class="emoji-btn" data-emoji="🛒">🛒</button>
+          <button type="button" class="emoji-btn" data-emoji="🏛️">🏛️</button>
+          <button type="button" class="emoji-btn" data-emoji="🏖️">🏖️</button>
+          <button type="button" class="emoji-btn" data-emoji="🌉">🌉</button>
+          <button type="button" class="emoji-btn" data-emoji="🏭">🏭</button>
+          <button type="button" class="emoji-btn" data-emoji="✈️">✈️</button>
+          <button type="button" class="emoji-btn active" data-emoji="📍">📍</button>
+        </div>
+      </div>
+
+      <!-- RADAR RADIUS SLIDER (Visible only for radar layers) -->
+      <div id="modalRadiusGroup" class="sub-box mt-8 hidden">
+        <div class="row-between">
+          <label class="lbl" style="margin:0">📡 Bán kính vòng quét Radar</label>
+          <span id="modalRadiusVal" class="badge-val">27%</span>
+        </div>
+        <input type="range" id="modalRadiusRange" min="0.08" max="0.48" step="0.01" value="0.27" />
+      </div>
+
+      <!-- WIDTH SLIDER (Visible for BOTH road & arrow layers) -->
+      <div id="modalRoadWidthGroup" class="sub-box mt-8 hidden">
+        <div class="row-between">
+          <label class="lbl" style="margin:0" id="modalRoadWidthLabel">🛣️ Độ rộng nét đường / mũi tên</label>
+          <span id="modalRoadWidthVal" class="badge-val">14px</span>
+        </div>
+        <input type="range" id="modalRoadWidthRange" min="6" max="34" step="1" value="14" />
+        <div class="hint" style="margin-top:4px;font-size:10.5px">Gợi ý: Nét nhỏ 8–11px • Trục lớn / mũi tên nổi 16–28px</div>
+      </div>
+
+      <!-- ARROW STYLE SELECTOR (Visible only for arrow layers) -->
+      <div id="modalArrowStyleGroup" class="sub-box mt-8 hidden">
+        <label class="lbl">➡️ Kiểu mũi tên khoảng cách</label>
+        <select id="modalArrowStyleSelect">
+          <option value="dashed">--- Nét đứt di chuyển</option>
+          <option value="curved">〰️ Cong nhẹ (bay vòng cung)</option>
+          <option value="solid">━━ Thẳng liền (có luồng sáng chạy)</option>
+        </select>
+      </div>
+
+      <div class="grid-2 mt-8">
+        <div>
+          <label class="lbl">Góc lia Camera</label>
+          <select id="modalCamModeSelect">
+            <option value="zoom_in" selected>🎯 Zoom cận mượt</option>
+            <option value="pan_slide">🚁 Lia ngang Flycam</option>
+            <option value="orbit_arc">🌀 Bay vòng cung (Orbit)</option>
+            <option value="pull_back">🗺️ Thu rộng toàn cảnh</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Camera Zoom</label>
+          <select id="modalZoomSelect">
+            <option value="1.05">1.05x (Rộng)</option>
+            <option value="1.3" selected>1.30x (Vừa)</option>
+            <option value="1.55">1.55x (Cận)</option>
+            <option value="1.9">1.90x (Sát)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-3 mt-8">
+        <div>
+          <label class="lbl">Màu nét / viền</label>
+          <input type="color" id="modalColorInput" value="#4fd1e8" />
+        </div>
+        <div>
+          <label class="lbl">Màu chữ chính</label>
+          <input type="color" id="modalTextColorInput" value="#ffffff" />
+        </div>
+        <div>
+          <label class="lbl">Nhóm sáng</label>
+          <select id="modalGroupSelect">
+            <option value="">Độc lập</option>
+            <option value="A">Nhóm A</option>
+            <option value="B">Nhóm B</option>
+            <option value="C">Nhóm C</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- OPTIONAL PHOTO PiP FOR THIS POINT -->
+      <div class="sub-box mt-8">
+        <div class="row-between">
+          <span class="lbl" style="margin:0">📸 Ảnh thực tế bật nhỏ (tùy chọn)</span>
+          <button type="button" id="btnModalClearPhoto" class="btn-danger btn-xs hidden">✕ Bỏ ảnh</button>
+        </div>
+        <label class="file-drop" style="margin-top:6px;padding:8px;font-size:11.5px;border-color:rgba(0,229,255,0.45);color:var(--accent2);background:rgba(0,229,255,0.05)">
+          <input type="file" id="modalPhotoInput" accept="image/*" />
+          <span id="modalPhotoLabel">➕ Chọn ảnh (Chợ / Trường / Lô đất...)</span>
+        </label>
+        <div class="grid-2 mt-8">
+          <div>
+            <label class="lbl">Vị trí ảnh nhỏ</label>
+            <select id="modalPipPosSelect">
+              <option value="auto" selected>Tự động né điểm</option>
+              <option value="top-right">Góc trên phải</option>
+              <option value="top-left">Góc trên trái</option>
+              <option value="bottom-center">Phía dưới giữa</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Cỡ ảnh nhỏ</label>
+            <select id="modalPipSizeSelect">
+              <option value="sm">Nhỏ gọn</option>
+              <option value="md" selected>Vừa đẹp</option>
+              <option value="lg">Lớn rõ</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer-btns mt-12">
+        <button id="btnModalDelete" class="btn-danger hidden">🗑 Xóa</button>
+        <button id="btnModalCancel" class="btn-ghost">Hủy</button>
+        <button id="btnModalSave" class="btn-primary">✔ Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HIDDEN SHARED FILE INPUT FOR QUICK 1-TAP LAYER PHOTO UPLOAD -->
+  <input type="file" id="quickLayerPhotoInput" accept="image/*" class="hidden" />
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
